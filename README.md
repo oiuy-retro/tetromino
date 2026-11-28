@@ -27,7 +27,9 @@ A gesture is locked to the first direction the finger clearly moves in (past And
 
 There is no soft-drop gesture, so it cannot be confused with a hard drop. Soft drop exists in the game engine and could be added later as a button or a carefully separated gesture.
 
-Touches work anywhere in the play area, including over the hold and next-piece panels.
+Touches work anywhere in the play area, including over the next and hold circles.
+
+The game screen is laid out from the space left after system bars and the score row. Cell size is the minimum of available width divided by the field columns (plus padding) and available height divided by the field rows plus the top preview strip, so the same layout works on small and large phones, tall and wide aspect ratios, tablets, foldables, split-screen, and landscape. The next piece and a preview queue sit in circles along the top, with hold in a matching circle at the far right of that row, visually separated by a gap and a divider. An empty hold circle is shown when nothing is held; the held piece is dimmed after hold has been used for the current piece. On a very short play area the preview queue shrinks to three pieces so the circles stay readable. The field, previews, and hold are centered as a group and do not overlap.
 
 ## Install and run
 
