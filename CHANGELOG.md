@@ -2,9 +2,11 @@
 
 ## 0.2.0
 
-- Soft drop: a slow drag down makes the piece fall at 20 times gravity while the finger stays down, 1 point per row, with the normal lock delay. A fast flick down still hard drops on lift, a swipe up still holds, and a tap still rotates. Thresholds scale with screen density and the size of a cell.
+- Soft drop: a slow drag down makes the piece fall at 20 times gravity while the finger stays down, 1 point per row, with the normal lock delay. A fast flick down still hard drops on lift. Thresholds scale with screen density and the size of a cell. After soft drop has started, a small upward move of about a quarter of a cell ends it; a slow move up never holds. A deliberate fast flick up still holds, including from inside a soft-drop gesture.
 - Pause button in the top-right corner, with a Pause screen (Resume, Restart, Quit to menu). The game still pauses automatically when the app goes to the background.
-- Play aid with no setting: the first time each piece moves sideways, it stays on its current row for 1.5 times the normal time for the current level before it falls again. It applies once per piece, resets on spawn and on hold, is skipped while the piece is resting on something or soft dropping, and never changes the lock delay or the 15-move limit.
+- Play aid with no setting: the first time each piece moves sideways, it stays on its current row for twice the normal time for the current level, and the extra time is never less than 250 milliseconds. It applies once per piece, resets on spawn and on hold, is skipped while the piece is resting on something or soft dropping, and never changes the lock delay or the 15-move limit.
+- A tap rotates as soon as the finger lifts, with no tap timeout. Rotate is not applied on touch-down, so a slide cannot leave a half-undone rotation. A second finger can tap to rotate while the first is sliding or soft dropping, without disturbing the first gesture.
+- A rotate entered in the 120 milliseconds before the next piece appears is applied when that piece spawns (initial-rotation style).
 - Investigated reports that some pieces (the I piece in particular) fall faster at high levels. In the game code every piece spawns on the same row and falls at exactly the same rate, which new tests check for all seven pieces at levels 1 to 20. Two small inconsistencies were fixed: lock-delay resets now follow the lowest block of the piece rather than the top of its bounding box, and a single-row soft drop no longer discards leftover gravity time.
 - Start screen hint text updated for the new controls.
 

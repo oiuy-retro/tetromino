@@ -21,12 +21,15 @@ This is a fan project. It is not affiliated with, endorsed by, or associated wit
 
 - Tap: rotate. The Options screen chooses clockwise or counterclockwise. That setting is saved on the device.
 - Drag left or right: move the piece one column for about every 0.9 cell-widths of finger travel. The piece follows the finger back and forth.
-- Slow drag down: soft drop. The piece falls at 20 times gravity while the finger stays down, for 1 point per row. It does not lock the moment it lands; the normal lock delay still applies. Lifting the finger stops it.
+- Slow drag down: soft drop. The piece falls at 20 times gravity while the finger stays down, for 1 point per row. It does not lock the moment it lands; the normal lock delay still applies. Lifting the finger stops it. Once it has started, a small upward movement of about a quarter of a cell also stops it.
 - Fast flick down: hard drop, decided when the finger lifts. It needs a flick faster than about 1000 dp per second that travels at least three quarters of a cell. A long but slow drag is a soft drop, never a hard drop.
-- Swipe up: hold (store the current piece, or swap it with the held piece). It needs a swipe of at least two cells, or a fast flick (at least about 1000 dp per second) of at least one cell.
+- Swipe up: hold (store the current piece, or swap it with the held piece). A swipe that never soft-dropped still holds if it travels at least two cells, or is a fast flick (at least about 1000 dp per second) of at least one cell. After a soft drop, only a deliberate fast flick up holds; a slow move up never does.
 - Pause button: top-right corner. The Pause screen offers Resume, Restart, and Quit to menu.
+- A second finger can tap to rotate while the first is sliding or soft dropping. That second touch does not move or drop the piece.
 
 A gesture is locked to the first direction the finger clearly moves in (past Android's touch slop). A sideways drag never soft-drops, hard-drops, or holds, and a vertical drag never shifts the piece. A short, slow vertical wiggle does nothing. After a piece locks, a held soft drop ends; start a new drag for the next piece.
+
+A tap rotates as soon as the finger lifts, as long as it never moved past the touch slop. There is no tap timeout. A rotate entered in the 120 milliseconds before the next piece appears is applied when that piece spawns.
 
 Touches work anywhere in the play area, including over the next and hold circles.
 

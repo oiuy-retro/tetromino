@@ -428,15 +428,21 @@ private fun DrawScope.drawBoard(game: Game) {
 
 /**
  * Touch controls:
- *  - tap (finger barely moves, released quickly): rotate
+ *  - tap (finger never moves past touch slop; decided on lift, no duration cap): rotate
  *  - horizontal drag: one cell of movement per ~0.9 cell-width of finger travel
  *  - slow downward drag: soft drop while the finger stays down
+ *  - a small upward movement (about a quarter of a cell) ends soft drop
  *  - fast downward flick (decided on release): hard drop
- *  - swipe up (decided on release): hold
- * The first time the finger moves past the touch slop, the gesture locks to the dominant axis
- * and never changes, so a vertical drag can never move the piece sideways and vice versa.
- * Thresholds live in [SwipeLogic]. Soft drop is switched off whenever the finger lifts,
- * the gesture is cancelled, or the piece locks (a new piece needs a new drag).
+ *  - fast upward flick (decided on release): hold, including from a soft drop
+ *  - a second finger that taps (never past slop) rotates, and does not disturb the first
+ * The first time the primary finger moves past the touch slop, the gesture locks to the
+ * dominant axis and never changes. Thresholds live in [SwipeLogic].
+ *
+ * Rotate is applied on lift, not on touch-down. Doing it on down would be slightly faster,
+ * but then a slide would have to undo the rotation. An undo is unsafe: an SRS kick can
+ * shift the piece, lock-delay resets would be consumed, and a reverse rotation may not
+ * land on the original cell. The only delay is the time the finger is down. A second
+ * finger can rotate while the first is still dragging.
  */
 private fun Modifier.gestures(
     key: Any,
@@ -451,47 +457,76 @@ private fun Modifier.gestures(
     val flingPx = SwipeLogic.FLING_DP_PER_SEC.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
+        val primaryId = down.id
         val tracker = VelocityTracker()
         tracker.addPosition(down.uptimeMillis, down.position)
         var mode = 0
         var anchorX = down.position.x
+        var soft = SoftDropTracker()
         var softOn = false
+        var primaryDone = false
+        val extras = mutableMapOf<Any, androidx.compose.ui.geometry.Offset>()
+        val extraMoved = mutableSetOf<Any>()
         try {
             while (true) {
                 val event = awaitPointerEvent()
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                tracker.addPosition(change.uptimeMillis, change.position)
-                val dx = change.position.x - down.position.x
-                val dy = change.position.y - down.position.y
                 val cell = cellPx()
                 val th = SwipeThresholds(slop, cell, flingPx)
-                if (mode == 0 && (abs(dx) > slop || abs(dy) > slop)) {
-                    mode = if (abs(dx) >= abs(dy)) 1 else 2
-                    anchorX = down.position.x
+                var primaryUp = false
+                for (change in event.changes) {
+                    if (change.id == primaryId) {
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        val dx = change.position.x - down.position.x
+                        val dy = change.position.y - down.position.y
+                        if (mode == 0 && (abs(dx) > slop || abs(dy) > slop)) {
+                            mode = if (abs(dx) >= abs(dy)) 1 else 2
+                            anchorX = down.position.x
+                        }
+                        if (mode == 1) {
+                            val step = cell * 0.9f
+                            while (change.position.x - anchorX >= step) { onMove(1); anchorX += step }
+                            while (change.position.x - anchorX <= -step) { onMove(-1); anchorX -= step }
+                        }
+                        if (mode == 2 && change.pressed) {
+                            soft = soft.update(dy, tracker.calculateVelocity().y, th)
+                            if (soft.active != softOn) { softOn = soft.active; onSoftDrop(softOn) }
+                        }
+                        change.consume()
+                        if (!change.pressed) primaryUp = true
+                    } else if (!change.pressed && change.id !in extras && change.id !in extraMoved) {
+                        // Primary already ended; ignore leftover up events we never tracked.
+                    } else {
+                        // A second pointer may only rotate (a tap). It never moves the
+                        // primary finger's anchor, axis, velocity, or soft-drop state.
+                        val id = change.id
+                        if (id !in extras) extras[id] = change.position
+                        val start = extras[id]!!
+                        if (!SwipeLogic.isTap(change.position.x - start.x, change.position.y - start.y, slop)) {
+                            extraMoved.add(id)
+                        }
+                        change.consume()
+                        if (!change.pressed) {
+                            if (id !in extraMoved) onTap()
+                            extras.remove(id)
+                            extraMoved.remove(id)
+                        }
+                    }
                 }
-                if (mode == 1) {
-                    val step = cell * 0.9f
-                    while (change.position.x - anchorX >= step) { onMove(1); anchorX += step }
-                    while (change.position.x - anchorX <= -step) { onMove(-1); anchorX -= step }
-                }
-                if (mode == 2 && change.pressed) {
-                    val want = SwipeLogic.softDropActive(dy, tracker.calculateVelocity().y, th)
-                    if (want != softOn) { softOn = want; onSoftDrop(want) }
-                }
-                change.consume()
-                if (!change.pressed) {
-                    val duration = change.uptimeMillis - down.uptimeMillis
+                if (primaryUp && !primaryDone) {
+                    primaryDone = true
                     if (softOn) { softOn = false; onSoftDrop(false) }
+                    val primary = event.changes.first { it.id == primaryId }
+                    val dy = primary.position.y - down.position.y
                     when (mode) {
-                        0 -> if (duration < 350) onTap()
-                        2 -> when (SwipeLogic.release(dy, tracker.calculateVelocity().y, th)) {
+                        0 -> onTap()
+                        2 -> when (SwipeLogic.release(dy, tracker.calculateVelocity().y, th, soft)) {
                             VerticalRelease.HARD_DROP -> onHardDrop()
                             VerticalRelease.HOLD -> onHold()
                             VerticalRelease.NONE -> {}
                         }
                     }
-                    break
                 }
+                if (primaryDone && extras.isEmpty()) break
             }
         } finally {
             if (softOn) onSoftDrop(false)

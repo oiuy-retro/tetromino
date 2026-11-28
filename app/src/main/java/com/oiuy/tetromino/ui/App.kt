@@ -54,7 +54,7 @@ private fun StartScreen(highScore: Long, onStart: () -> Unit, onOptions: () -> U
         OutlinedButton(onClick = onOptions, modifier = Modifier.fillMaxWidth(0.6f).height(56.dp)) { Text("Options", fontSize = 20.sp) }
         Spacer(Modifier.height(48.dp))
         Text(
-            "Tap: rotate  •  Drag left/right: move\nDrag down: soft drop  •  Flick down: hard drop\nSwipe up: hold",
+            "Tap: rotate  •  Drag left/right: move\nDrag down: soft drop  •  Flick down: hard drop\nSwipe up: hold  •  Second finger: rotate",
             color = Color.Gray, fontSize = 13.sp,
         )
     }

@@ -28,7 +28,15 @@ class Game(
          * Accessibility aid: the first sideways move of each piece lengthens the time spent on
          * its current row to this multiple of the level's normal time per row.
          */
-        const val FIRST_SLIDE_DWELL = 1.5
+        const val FIRST_SLIDE_DWELL = 2.0
+        /** The extra time from [FIRST_SLIDE_DWELL] is never shorter than this, so it stays noticeable at high levels. */
+        const val FIRST_SLIDE_GRACE_FLOOR = 0.25
+        /** A rotate entered this many seconds before the next piece spawns is applied on spawn (IRS-style). */
+        const val IRS_BUFFER = 0.12
+
+        /** Extra seconds added to the current row after the first successful sideways move. */
+        fun firstSlideExtraSeconds(level: Int): Double =
+            maxOf(FIRST_SLIDE_GRACE_FLOOR, (FIRST_SLIDE_DWELL - 1.0) * Scoring.secondsPerRow(level))
     }
 
     private val bag = Bag(random)
@@ -81,6 +89,11 @@ class Game(
     private var touchedGround = false
     private var lastMoveWasRotation = false
     private var lastKickIndex = 0
+    /** Elapsed playing time, used only to expire the IRS rotate buffer. */
+    private var gameTime = 0.0
+    /** Clockwise if a rotate is waiting to be applied at the next spawn; null if none. */
+    private var bufferedRotateCw: Boolean? = null
+    private var bufferedRotateUntil = 0.0
 
     init {
         spawn(bag.next())
@@ -130,6 +143,23 @@ class Game(
         lastKickIndex = 0
         firstSlideAvailable = true
         softDropping = false
+        applyBufferedRotate()
+    }
+
+    /**
+     * Apply a rotate that was entered shortly before this spawn (guideline IRS-style).
+     * There is no entry delay in this game, so the buffer mainly covers a rotate typed
+     * while no piece is active, just as the previous one has locked.
+     */
+    private fun applyBufferedRotate() {
+        val cw = bufferedRotateCw ?: return
+        bufferedRotateCw = null
+        if (state == GameState.PLAYING && gameTime <= bufferedRotateUntil) applyRotate(cw)
+    }
+
+    private fun bufferRotate(clockwise: Boolean) {
+        bufferedRotateCw = clockwise
+        bufferedRotateUntil = gameTime + IRS_BUFFER
     }
 
     private fun bottomOf(p: ActivePiece): Int = p.cells().minOf { it.y }
@@ -180,7 +210,8 @@ class Game(
     /**
      * Hidden accessibility aid. The first successful sideways move of each piece keeps it on its
      * current row for [FIRST_SLIDE_DWELL] times the normal time per row, by pushing the gravity
-     * timer back by the extra half row-time. It is used up even if it has no effect.
+     * timer back by one extra row-time, or at least [FIRST_SLIDE_GRACE_FLOOR] seconds. It is used
+     * up even if it has no effect.
      *
      * It cannot be used to stall a lock: it only changes the gravity timer, which is irrelevant
      * while the piece rests on something (it is skipped then), and it never touches the lock
@@ -190,7 +221,7 @@ class Game(
         if (!firstSlideAvailable) return
         firstSlideAvailable = false
         if (softDropping || isGrounded()) return
-        gravityTimer -= (FIRST_SLIDE_DWELL - 1.0) * Scoring.secondsPerRow(level)
+        gravityTimer -= firstSlideExtraSeconds(level)
     }
 
     fun rotateCw(): Boolean = rotate(true)
@@ -198,6 +229,14 @@ class Game(
 
     fun rotate(clockwise: Boolean): Boolean {
         if (state != GameState.PLAYING) return false
+        if (current == null) {
+            bufferRotate(clockwise)
+            return false
+        }
+        return applyRotate(clockwise)
+    }
+
+    private fun applyRotate(clockwise: Boolean): Boolean {
         val cur = current ?: return false
         val to = if (clockwise) cur.rotation.cw() else cur.rotation.ccw()
         val kicks = Srs.kicks(cur.type, cur.rotation, to)
@@ -270,7 +309,9 @@ class Game(
 
     /** Advance the game by [seconds] of real time: gravity and lock delay. */
     fun tick(seconds: Double) {
-        if (state != GameState.PLAYING || current == null) return
+        if (state != GameState.PLAYING) return
+        gameTime += seconds
+        if (current == null) return
         // Every piece uses the same interval, so every piece falls at the same cells per second.
         val soft = softDropping
         val interval = if (soft) softDropInterval() else Scoring.secondsPerRow(level)
@@ -382,4 +423,8 @@ class Game(
         firstSlideAvailable = true; gravityTimer = 0.0
     }
     internal fun debugSetLevel(l: Int) { level = l }
+    /** Tests only: drop the active piece without spawning the next, so IRS can be queued. */
+    internal fun debugDespawn() { current = null; softDropping = false }
+    /** Tests only: spawn [type] through the real spawn path (applies a fresh IRS buffer). */
+    internal fun debugSpawn(type: PieceType) { spawn(type) }
 }
