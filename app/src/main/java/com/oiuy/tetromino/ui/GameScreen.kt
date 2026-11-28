@@ -3,6 +3,7 @@ package com.oiuy.tetromino.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,7 +22,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
@@ -132,27 +135,34 @@ private fun GameScaffold(
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-        // Stats typography scales with width and is clamped so a large font scale cannot eat the board.
         val density = LocalDensity.current
         val fontScale = density.fontScale.coerceAtLeast(0.5f)
-        val titlePx = (screenW * 0.045f).coerceIn(14f, 28f)
-        val captionPx = (screenW * 0.028f).coerceIn(9f, 16f)
-        val clearPx = (screenW * 0.032f).coerceIn(11f, 18f)
-        val titleSp = pxToUnscaledSp(titlePx, density.density, fontScale)
-        val captionSp = pxToUnscaledSp(captionPx, density.density, fontScale)
-        val clearSp = pxToUnscaledSp(clearPx, density.density, fontScale)
+        val typo = GameLayoutMath.typography(screenW)
+        val titleSp = pxToUnscaledSp(typo.valuePx, density.density, fontScale)
+        val captionSp = pxToUnscaledSp(typo.captionPx, density.density, fontScale)
+        val clearSp = pxToUnscaledSp(typo.clearPx, density.density, fontScale)
+        val marginPx = with(density) { 6.dp.toPx() }
 
         Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth()
+                    .height(with(density) { typo.scoreRowHeightPx.toDp() })
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Stat("SCORE", game.score.toString(), Modifier.weight(1.4f), captionSp, titleSp)
                 Stat("LEVEL", game.level.toString(), Modifier.weight(1f), captionSp, titleSp)
                 Stat("LINES", game.lines.toString(), Modifier.weight(1f), captionSp, titleSp)
-                TextButton(onClick = onPause, modifier = Modifier.defaultMinSize(minWidth = 40.dp)) {
-                    Text("II", fontSize = titleSp, fontWeight = FontWeight.Bold, maxLines = 1)
-                }
+                Text(
+                    "II",
+                    fontSize = titleSp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    style = tightTextStyle(titleSp),
+                    modifier = Modifier
+                        .clickable(onClick = onPause)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
             }
             Text(
                 clearText(game.lastClear),
@@ -160,13 +170,18 @@ private fun GameScaffold(
                 fontSize = clearSp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 4.dp),
+                style = tightTextStyle(clearSp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(with(density) { typo.clearBandHeightPx.toDp() })
+                    .padding(horizontal = 6.dp),
             )
 
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val layout = GameLayoutMath.compute(
                     constraints.maxWidth.toFloat().coerceAtLeast(1f),
                     constraints.maxHeight.toFloat().coerceAtLeast(1f),
+                    marginPx,
                 )
                 PlayArea(
                     game = game,
@@ -209,6 +224,16 @@ private fun GameScaffold(
 /** Convert a target pixel size to sp that will render at that size even when font scale is not 1. */
 private fun pxToUnscaledSp(px: Float, density: Float, fontScale: Float): TextUnit =
     TextUnit(px / density / fontScale, TextUnitType.Sp)
+
+private fun tightTextStyle(size: TextUnit) = TextStyle(
+    fontSize = size,
+    lineHeight = size,
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+    lineHeightStyle = LineHeightStyle(
+        alignment = LineHeightStyle.Alignment.Center,
+        trim = LineHeightStyle.Trim.Both,
+    ),
+)
 
 @Composable
 private fun Modifier.pxBounds(rect: LayoutRect): Modifier {
@@ -272,7 +297,9 @@ private fun Label(text: String, rect: LayoutRect, size: TextUnit) {
             fontSize = size,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
-            overflow = TextOverflow.Clip,
+            softWrap = false,
+            overflow = TextOverflow.Visible,
+            style = tightTextStyle(size),
         )
     }
 }
@@ -326,8 +353,8 @@ private fun clearText(c: ClearResult?): String {
 @Composable
 private fun Stat(label: String, value: String, modifier: Modifier, caption: TextUnit, title: TextUnit) {
     Column(modifier) {
-        Text(label, color = Color.Gray, fontSize = caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(value, color = Color.White, fontSize = title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = Color.Gray, fontSize = caption, maxLines = 1, overflow = TextOverflow.Ellipsis, style = tightTextStyle(caption))
+        Text(value, color = Color.White, fontSize = title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = tightTextStyle(title))
     }
 }
 

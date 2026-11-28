@@ -24,7 +24,6 @@ class GameLayoutTest(
             arrayOf("landscape 1920x1080", 1920f, 1080f),
             arrayOf("landscape 2340x1080", 2340f, 1080f),
             arrayOf("small 480x800", 480f, 800f),
-            // Tighter play-area cases: typical status/nav bars plus the in-app score row.
             arrayOf("1440x3120 minus chrome", 1440f, 3120f - 220f - 120f),
             arrayOf("split-screen 1440x1560", 1440f, 1560f),
             arrayOf("font-scale play area 720x900", 720f, 900f),
@@ -32,9 +31,7 @@ class GameLayoutTest(
     }
 
     @Test
-    fun fieldHoldAndNextFitWithoutOverlap() {
-        // Also run the same assertions after reserving a score-bar band, so a full-window
-        // size still works when the play area is shorter than the raw display.
+    fun fieldHoldAndNextFitWithoutOverlapOrClipping() {
         assertFits(width, height)
         if (height > 160f) assertFits(width, height - 120f)
     }
@@ -43,6 +40,7 @@ class GameLayoutTest(
         val L = GameLayoutMath.compute(availW, availH)
         val bounds = LayoutRect(0f, 0f, availW, availH)
         val label = "$name ${availW}x$availH"
+        val m = L.marginPx
 
         assertTrue("$label: cell > 0", L.cell > 0f)
         assertEquals("$label: field width is 10 cells", 10f, L.field.width / L.cell, 0.01f)
@@ -63,11 +61,11 @@ class GameLayoutTest(
         assertTrue("$label: next label inside group", L.nextLabel.isInside(L.group))
         assertTrue("$label: hold label inside group", L.holdLabel.isInside(L.group))
 
-        // Centered (allow 1 px for rounding).
         assertEquals("$label: group centered horizontally", (availW - L.group.width) / 2f, L.group.x, 1f)
-        assertEquals("$label: group centered vertically", (availH - L.group.height) / 2f, L.group.y, 1f)
+        // Top-aligned: no empty band above the next/hold row.
+        assertEquals("$label: group top-aligned", 0f, L.group.y, 1f)
+        assertTrue("$label: top margin is only a few pixels", L.nextLabel.y <= m + 1f)
 
-        // Next pack on the left, hold at the far right of the field width, field below the strip.
         assertTrue("$label: next is left of hold", L.nextCircle.right < L.holdCircle.x)
         assertEquals("$label: hold flush with field right", L.field.right, L.holdCircle.right, 0.51f)
         assertEquals("$label: next flush with field left", L.field.x, L.nextCircle.x, 0.51f)
@@ -85,18 +83,24 @@ class GameLayoutTest(
 
         val placed = L.allRects()
         for (i in placed.indices) for (j in i + 1 until placed.size) {
-            assertFalse(
-                "$label: overlap between rect $i and $j",
-                placed[i].overlaps(placed[j]),
-            )
+            assertFalse("$label: overlap between rect $i and $j", placed[i].overlaps(placed[j]))
         }
 
-        // Labels sit in the reserved band above the circles and do not overlap the field.
-        assertTrue("$label: next label above next circle", L.nextLabel.bottom <= L.nextCircle.y + 0.5f)
-        assertTrue("$label: hold label above hold circle", L.holdLabel.bottom <= L.holdCircle.y + 0.5f)
+        // Labels are fully above the circles (no clip / overlap) and the text fits the box.
+        assertTrue("$label: next label above next circle", L.nextLabel.bottom <= L.nextCircle.y - 1f)
+        assertTrue("$label: hold label above hold circle", L.holdLabel.bottom <= L.holdCircle.y - 1f)
         assertFalse("$label: next label overlaps field", L.nextLabel.overlaps(L.field))
         assertFalse("$label: hold label overlaps field", L.holdLabel.overlaps(L.field))
-        assertTrue("$label: label text fits in the hold label box", L.labelTextPx <= L.holdLabel.height + 0.5f)
+        assertFalse("$label: next label overlaps next circle", L.nextLabel.overlaps(L.nextCircle))
+        assertFalse("$label: hold label overlaps hold circle", L.holdLabel.overlaps(L.holdCircle))
+        assertTrue(
+            "$label: label line box is taller than the font (${L.holdLabel.height} vs ${L.labelTextPx})",
+            L.holdLabel.height >= L.labelTextPx * 1.2f - 0.5f,
+        )
+        assertTrue(
+            "$label: HOLD fits in the label width (${L.holdLabel.width} vs ${L.labelTextPx})",
+            L.holdLabel.width >= L.labelTextPx * 3.2f - 0.5f,
+        )
         assertTrue("$label: label text is at least 8 px", L.labelTextPx >= 8f)
 
         if (availW >= 480f && availH >= 680f) {
@@ -106,27 +110,61 @@ class GameLayoutTest(
     }
 }
 
-class GameLayoutCompactTest {
+class GameLayoutHudAndMarginTest {
+    @Test
+    fun generousHeightUsesOnlyASmallSideMargin() {
+        val margin = 8f
+        val L = GameLayoutMath.compute(1440f, 5000f, margin)
+        assertEquals(1440f - 2f * margin, L.field.width, 1.5f)
+        assertEquals(0f, L.group.y, 1f)
+        assertTrue("leftover space is below the field", L.group.bottom < 5000f - 100f)
+    }
+
+    @Test
+    fun hudTextIsMuchLargerAndStillFitsSmallScreens() {
+        val wide = GameLayoutMath.typography(1440f)
+        // Previous caps were 28 / 16 / 18; values should be roughly 2-3x, labels clearly readable.
+        assertTrue("value px ${wide.valuePx}", wide.valuePx in 56f..84f)
+        assertTrue("caption px ${wide.captionPx}", wide.captionPx in 26f..40f)
+        assertTrue("clear px ${wide.clearPx}", wide.clearPx in 36f..56f)
+        assertTrue("preview label ${wide.previewLabelPx}", wide.previewLabelPx in 24f..36f)
+        assertTrue("hud is compact relative to a 1440x3120 screen", wide.hudHeightPx < 220f)
+
+        val small = GameLayoutMath.typography(480f)
+        assertTrue("small value still readable ${small.valuePx}", small.valuePx >= 28f)
+        assertTrue("small caption readable ${small.captionPx}", small.captionPx >= 13f)
+        assertTrue("small clear readable ${small.clearPx}", small.clearPx >= 18f)
+        // Score + clear must leave room for a 20-row field on a 480x800 play area.
+        val playH = 800f - small.hudHeightPx
+        assertTrue("hud leaves play area on 480x800 (${small.hudHeightPx})", playH > 520f)
+        val board = GameLayoutMath.compute(480f, playH)
+        assertTrue("small screen field still fits", board.group.isInside(LayoutRect(0f, 0f, 480f, playH)))
+        assertFalse(board.nextLabel.overlaps(board.nextCircle))
+        assertFalse(board.holdLabel.overlaps(board.holdCircle))
+        assertTrue(board.cell >= 12f)
+    }
+
     @Test
     fun veryShortPlayAreaUsesCompactQueueOrStillFits() {
-        // A squat landscape or split-screen band: circles would be tiny at 5 previews.
         val L = GameLayoutMath.compute(1920f, 400f)
         assertTrue(L.group.isInside(LayoutRect(0f, 0f, 1920f, 400f)))
         assertFalse(L.nextCircle.overlaps(L.holdCircle))
         assertFalse(L.field.overlaps(L.nextCircle))
         assertFalse(L.field.overlaps(L.holdCircle))
+        assertFalse(L.nextLabel.overlaps(L.nextCircle))
+        assertFalse(L.holdLabel.overlaps(L.holdCircle))
         L.previews.forEach {
             assertFalse(it.overlaps(L.holdCircle))
             assertFalse(it.overlaps(L.field))
         }
-        assertTrue("expected compact or still-usable circle, got ${L.previewCount} dia=${L.nextCircle.width}", L.nextCircle.width >= 32f)
+        assertTrue("expected usable circle, got ${L.previewCount} dia=${L.nextCircle.width}", L.nextCircle.width >= 32f)
     }
 
     @Test
-    fun identicalSquaresStayCenteredAndSquareField() {
+    fun squareWindowIsCenteredHorizontallyAndTopAligned() {
         val L = GameLayoutMath.compute(1000f, 1000f)
         assertEquals((1000f - L.group.width) / 2f, L.group.x, 1f)
-        assertEquals((1000f - L.group.height) / 2f, L.group.y, 1f)
+        assertEquals(0f, L.group.y, 1f)
         assertEquals(0.5, (L.field.width / L.field.height).toDouble(), 1e-4)
     }
 }
