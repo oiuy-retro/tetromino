@@ -22,6 +22,13 @@ class Game(
         const val PREVIEW = 5
         /** Spawn puts the bounding box top row at y = 21, so pieces appear in rows 21-22 (1-based), just above the visible field. */
         const val SPAWN_TOP = 21
+        /** Guideline soft drop: the piece falls at 20x the current gravity while soft drop is held. */
+        const val SOFT_DROP_FACTOR = 20.0
+        /**
+         * Accessibility aid: the first sideways move of each piece lengthens the time spent on
+         * its current row to this multiple of the level's normal time per row.
+         */
+        const val FIRST_SLIDE_DWELL = 1.5
     }
 
     private val bag = Bag(random)
@@ -56,10 +63,21 @@ class Game(
     var piecesPlaced = 0
         private set
 
+    /** True while the player is holding a soft drop (slow downward drag). Cleared on spawn and pause. */
+    var softDropping = false
+        private set
+
+    /**
+     * Seconds accumulated towards the next gravity step. It is only negative right after the
+     * first-slide grace has been applied (see [FIRST_SLIDE_DWELL]).
+     */
     private var gravityTimer = 0.0
     private var lockTimer = 0.0
     private var lockResets = 0
+    /** Lowest board row any cell of the current piece has reached (lock-reset bookkeeping). */
     private var lowestY = Int.MAX_VALUE
+    /** True until the current piece's first successful sideways move. */
+    private var firstSlideAvailable = true
     private var touchedGround = false
     private var lastMoveWasRotation = false
     private var lastKickIndex = 0
@@ -107,10 +125,14 @@ class Game(
         lockTimer = 0.0
         lockResets = 0
         touchedGround = false
-        lowestY = current!!.y
+        lowestY = bottomOf(current!!)
         lastMoveWasRotation = false
         lastKickIndex = 0
+        firstSlideAvailable = true
+        softDropping = false
     }
+
+    private fun bottomOf(p: ActivePiece): Int = p.cells().minOf { it.y }
 
     /** Hold: once per piece. Stores the current piece, or swaps it with the held one. */
     fun hold(): Boolean {
@@ -129,8 +151,9 @@ class Game(
     private fun onPieceMoved() {
         val cur = current ?: return
         if (isGrounded()) touchedGround = true
-        if (cur.y < lowestY) {
-            lowestY = cur.y
+        val bottom = bottomOf(cur)
+        if (bottom < lowestY) {
+            lowestY = bottom
             lockResets = 0
             lockTimer = 0.0
         } else if (touchedGround && lockResets < MAX_LOCK_RESETS) {
@@ -150,7 +173,24 @@ class Game(
         current = next
         lastMoveWasRotation = false
         onPieceMoved()
+        applyFirstSlideGrace()
         return true
+    }
+
+    /**
+     * Hidden accessibility aid. The first successful sideways move of each piece keeps it on its
+     * current row for [FIRST_SLIDE_DWELL] times the normal time per row, by pushing the gravity
+     * timer back by the extra half row-time. It is used up even if it has no effect.
+     *
+     * It cannot be used to stall a lock: it only changes the gravity timer, which is irrelevant
+     * while the piece rests on something (it is skipped then), and it never touches the lock
+     * timer or the 15-move reset counter. It does not apply during soft drop.
+     */
+    private fun applyFirstSlideGrace() {
+        if (!firstSlideAvailable) return
+        firstSlideAvailable = false
+        if (softDropping || isGrounded()) return
+        gravityTimer -= (FIRST_SLIDE_DWELL - 1.0) * Scoring.secondsPerRow(level)
     }
 
     fun rotateCw(): Boolean = rotate(true)
@@ -179,9 +219,26 @@ class Game(
         if (state != GameState.PLAYING) return false
         if (!stepDown()) return false
         score += 1
-        gravityTimer = 0.0
         return true
     }
+
+    /**
+     * Start or stop a held soft drop. While on, [tick] drops the piece at [SOFT_DROP_FACTOR] times
+     * gravity (never slower than gravity itself), 1 point per row, and the normal lock delay still
+     * applies on the ground.
+     */
+    fun setSoftDrop(active: Boolean) {
+        if (state != GameState.PLAYING || current == null) { softDropping = false; return }
+        if (active == softDropping) return
+        softDropping = active
+        if (active) {
+            // Keep any time already waited (so toggling cannot stall the piece) but do not
+            // release a burst of rows: at most one row is due immediately.
+            gravityTimer = gravityTimer.coerceIn(0.0, softDropInterval())
+        }
+    }
+
+    private fun softDropInterval(): Double = Scoring.secondsPerRow(level) / SOFT_DROP_FACTOR
 
     /** Drop to the ghost position and lock immediately (2 points per row). */
     fun hardDrop() {
@@ -198,8 +255,8 @@ class Game(
         if (!fits(next)) return false
         current = next
         lastMoveWasRotation = false
-        if (next.y < lowestY) {
-            lowestY = next.y
+        if (bottomOf(next) < lowestY) {
+            lowestY = bottomOf(next)
             lockResets = 0
             lockTimer = 0.0
         }
@@ -208,18 +265,22 @@ class Game(
 
     // ---------------------------------------------------------------- time
 
-    fun pause() { if (state == GameState.PLAYING) state = GameState.PAUSED }
+    fun pause() { if (state == GameState.PLAYING) { state = GameState.PAUSED; softDropping = false } }
     fun resume() { if (state == GameState.PAUSED) state = GameState.PLAYING }
 
     /** Advance the game by [seconds] of real time: gravity and lock delay. */
     fun tick(seconds: Double) {
         if (state != GameState.PLAYING || current == null) return
-        val spr = Scoring.secondsPerRow(level)
+        // Every piece uses the same interval, so every piece falls at the same cells per second.
+        val soft = softDropping
+        val interval = if (soft) softDropInterval() else Scoring.secondsPerRow(level)
+        if (soft && gravityTimer < 0.0) gravityTimer = 0.0
         gravityTimer += seconds
         var guard = HEIGHT
-        while (gravityTimer >= spr && guard-- > 0) {
+        while (gravityTimer >= interval && guard-- > 0) {
             if (!stepDown()) { gravityTimer = 0.0; break }
-            gravityTimer -= spr
+            if (soft) score += 1
+            gravityTimer -= interval
         }
         if (isGrounded()) {
             touchedGround = true
@@ -317,7 +378,8 @@ class Game(
 
     /** Replace the active piece (tests only). */
     internal fun debugSetCurrent(p: ActivePiece, rotated: Boolean = false, kick: Int = 0) {
-        current = p; lastMoveWasRotation = rotated; lastKickIndex = kick; lockResets = 0; lowestY = p.y; lockTimer = 0.0; touchedGround = false
+        current = p; lastMoveWasRotation = rotated; lastKickIndex = kick; lockResets = 0; lowestY = bottomOf(p); lockTimer = 0.0; touchedGround = false
+        firstSlideAvailable = true; gravityTimer = 0.0
     }
     internal fun debugSetLevel(l: Int) { level = l }
 }

@@ -33,6 +33,16 @@ data class GameTypography(
     val clearBandHeightPx: Float,
 ) {
     val hudHeightPx: Float get() = scoreRowHeightPx + clearBandHeightPx
+
+    /**
+     * Pause button diameter for the top-right corner. Taken from the score row height so the
+     * button always fits inside that row (no clipping).
+     */
+    val pauseButtonPx: Float get() = scoreRowHeightPx * PAUSE_BUTTON_ROW_FRACTION
+
+    companion object {
+        const val PAUSE_BUTTON_ROW_FRACTION = 0.9f
+    }
 }
 
 /**

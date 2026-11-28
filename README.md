@@ -21,11 +21,12 @@ This is a fan project. It is not affiliated with, endorsed by, or associated wit
 
 - Tap: rotate. The Options screen chooses clockwise or counterclockwise. That setting is saved on the device.
 - Drag left or right: move the piece one column for about every 0.9 cell-widths of finger travel. The piece follows the finger back and forth.
-- Swipe down: hard drop. Swipe up: hold (store the current piece, or swap it with the held piece).
+- Slow drag down: soft drop. The piece falls at 20 times gravity while the finger stays down, for 1 point per row. It does not lock the moment it lands; the normal lock delay still applies. Lifting the finger stops it.
+- Fast flick down: hard drop, decided when the finger lifts. It needs a flick faster than about 1000 dp per second that travels at least three quarters of a cell. A long but slow drag is a soft drop, never a hard drop.
+- Swipe up: hold (store the current piece, or swap it with the held piece). It needs a swipe of at least two cells, or a fast flick (at least about 1000 dp per second) of at least one cell.
+- Pause button: top-right corner. The Pause screen offers Resume, Restart, and Quit to menu.
 
-A gesture is locked to the first direction the finger clearly moves in (past Android's touch slop). A sideways drag never hard-drops or holds, and a vertical swipe never shifts the piece. Hard drop and hold are decided when the finger lifts. They need a swipe of at least two cells, or a fast flick (at least about 900 dp per second) of at least one cell. A short, slow vertical wiggle does nothing.
-
-There is no soft-drop gesture, so it cannot be confused with a hard drop. Soft drop exists in the game engine and could be added later as a button or a carefully separated gesture.
+A gesture is locked to the first direction the finger clearly moves in (past Android's touch slop). A sideways drag never soft-drops, hard-drops, or holds, and a vertical drag never shifts the piece. A short, slow vertical wiggle does nothing. After a piece locks, a held soft drop ends; start a new drag for the next piece.
 
 Touches work anywhere in the play area, including over the next and hold circles.
 
