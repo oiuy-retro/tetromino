@@ -1,0 +1,70 @@
+# Tetromino
+
+Tetromino is an unofficial Android falling-block game that follows modern Tetris Guideline rules. Graphics are simple coloured squares; the priority is correct gameplay.
+
+This is a fan project. It is not affiliated with, endorsed by, or associated with The Tetris Company. Tetris is a trademark of The Tetris Company.
+
+## Guideline rules implemented
+
+- 10 x 20 visible playfield with a 20-row hidden buffer above it.
+- The seven tetrominoes use Guideline colours, spawn orientations, and spawn columns. I and O spawn centred; the other pieces spawn one column left of centre. A new piece appears just above the visible field and drops one row at once.
+- 7-bag random generator: every group of seven pieces contains each piece once.
+- Super Rotation System (SRS) with the full wall-kick tables, including the separate I-piece table. The O piece does not kick.
+- Hold (once per piece; swaps with the held piece if one is already held), a ghost piece, and a five-piece next queue.
+- Lock delay of 0.5 seconds. Moving or rotating resets the delay, up to 15 times. The reset count starts over when the piece reaches a new lowest row.
+- Gravity per level uses the Guideline formula `(0.8 - (level - 1) * 0.007)^(level - 1)` seconds per row, capped at level 20. Level goes up every 10 lines. The Options screen also lets you choose a starting level from 1 to 15.
+- Scoring (using the level before the clear): single 100, double 300, triple 500, Tetris 800, each multiplied by level. T-spins and mini T-spins use the 3-corner rule; a T-spin that needed the last wall-kick test counts as a full T-spin. Back-to-back difficult clears award 1.5 times the action score. Combos add 50 x combo count x level. Perfect clears add the usual Guideline bonus (including 3200 for a back-to-back Tetris perfect clear). Soft drop awards 1 point per row; hard drop awards 2.
+- Game over on block out (a new piece overlaps the stack at spawn) and lock out (a piece locks entirely above the visible field).
+- The game pauses when the app goes to the background.
+
+## Controls and gestures
+
+- Tap: rotate. The Options screen chooses clockwise or counterclockwise. That setting is saved on the device.
+- Drag left or right: move the piece one column for about every 0.9 cell-widths of finger travel. The piece follows the finger back and forth.
+- Swipe down: hard drop. Swipe up: hold (store the current piece, or swap it with the held piece).
+
+A gesture is locked to the first direction the finger clearly moves in (past Android's touch slop). A sideways drag never hard-drops or holds, and a vertical swipe never shifts the piece. Hard drop and hold are decided when the finger lifts. They need a swipe of at least two cells, or a fast flick (at least about 900 dp per second) of at least one cell. A short, slow vertical wiggle does nothing.
+
+There is no soft-drop gesture, so it cannot be confused with a hard drop. Soft drop exists in the game engine and could be added later as a button or a carefully separated gesture.
+
+Touches work anywhere in the play area, including over the hold and next-piece panels.
+
+## Install and run
+
+A signed release APK can be installed on Android 8.0 (API 26) or later. The intended device is a Samsung Galaxy S24+ (arm64). Sideload the APK, then open Tetromino, choose Options if you want to change rotation direction or starting level, and tap Start.
+
+On-device play on the Galaxy S24+ has not been verified yet.
+
+## Build and test
+
+You need JDK 21 and the Android SDK (platform 37, build-tools 36.0.0). In the project root, create `local.properties` (this file is gitignored) containing:
+
+    sdk.dir=/path/to/android/sdk
+
+Then:
+
+    ./gradlew :app:testDebugUnitTest
+    ./gradlew :app:assembleDebug
+
+The unit tests cover the bag randomizer, SRS kicks, line clears, and scoring, including T-spin detection. A debug APK is written under `app/build/outputs/apk/debug/` (that directory is gitignored).
+
+### Signed release builds
+
+Do not commit a keystore, a keystore password, or `keystore.properties`. Those paths are gitignored. Copy `keystore.properties.example` to `keystore.properties` and fill in your own `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`. Then:
+
+    ./gradlew :app:assembleRelease
+
+The release APK is written under `app/build/outputs/apk/release/`. Keep the keystore and the properties file outside the repository, and never put password values in the project files that are committed.
+
+## Limitations
+
+- There is no delay between a piece locking and the next piece appearing, and no line-clear animation delay.
+- The screen is portrait only.
+- There is no sound or music.
+- A game in progress is not saved if the system kills the app.
+- Soft drop is not available from a touch gesture.
+- Graphics are plain coloured blocks with a simple ghost outline.
+
+## License
+
+The project's own source and documentation are under the MIT License. See LICENSE. Android, Gradle, Kotlin, and Jetpack libraries keep their own licenses.
