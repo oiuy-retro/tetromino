@@ -1,0 +1,481 @@
+package com.oiuy.tetromino.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.TextUnitType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.oiuy.tetromino.game.ClearResult
+import com.oiuy.tetromino.game.Game
+import com.oiuy.tetromino.game.GameState
+import com.oiuy.tetromino.game.PieceType
+import com.oiuy.tetromino.game.TSpin
+import kotlinx.coroutines.isActive
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.random.Random
+
+private fun PieceType.color() = Color(argb)
+
+@Composable
+fun GameScreen(
+    startLevel: Int,
+    tapRotatesClockwise: Boolean,
+    highScore: Long,
+    onHighScore: (Long) -> Unit,
+    onExit: () -> Unit,
+) {
+    var gameId by remember { mutableIntStateOf(0) }
+    val game = remember(gameId) { Game(startLevel = startLevel) }
+    var frame by remember { mutableLongStateOf(0L) }
+    var best by remember(highScore) { mutableLongStateOf(highScore) }
+
+    LaunchedEffect(game) {
+        var last = -1L
+        var savedOver = false
+        while (isActive) {
+            withFrameNanos { now ->
+                if (last >= 0) game.tick(((now - last) / 1e9).coerceAtMost(0.1))
+                last = now
+                frame++
+            }
+            if (game.state == GameState.OVER && !savedOver) {
+                savedOver = true
+                if (game.score > best) { best = game.score; onHighScore(game.score) }
+            }
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, game) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) { game.pause(); frame++ }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    BackHandler {
+        if (game.state == GameState.PLAYING) { game.pause(); frame++ } else onExit()
+    }
+
+    val f = frame
+    GameScaffold(
+        game = game,
+        frame = f,
+        highScore = best,
+        onPause = { game.pause(); frame++ },
+        onResume = { game.resume(); frame++ },
+        onRestart = { gameId++ },
+        onExit = onExit,
+        onTap = { if (tapRotatesClockwise) game.rotateCw() else game.rotateCcw(); frame++ },
+        onMove = { dir -> if (dir < 0) game.moveLeft() else game.moveRight(); frame++ },
+        onHardDrop = { game.hardDrop(); frame++ },
+        onHold = { game.hold(); frame++ },
+    )
+}
+
+/**
+ * Kept so existing call sites that pass [com.oiuy.tetromino.Settings] still compile.
+ */
+@Composable
+fun GameScreen(settings: com.oiuy.tetromino.Settings, onExit: () -> Unit) {
+    GameScreen(
+        startLevel = settings.startLevel,
+        tapRotatesClockwise = settings.tapRotatesClockwise,
+        highScore = settings.highScore,
+        onHighScore = { settings.highScore = it },
+        onExit = onExit,
+    )
+}
+
+@Composable
+private fun GameScaffold(
+    game: Game,
+    frame: Long,
+    highScore: Long,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onRestart: () -> Unit,
+    onExit: () -> Unit,
+    onTap: () -> Unit,
+    onMove: (Int) -> Unit,
+    onHardDrop: () -> Unit,
+    onHold: () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val screenW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val density = LocalDensity.current
+        val fontScale = density.fontScale.coerceAtLeast(0.5f)
+        val typo = GameLayoutMath.typography(screenW)
+        val titleSp = pxToUnscaledSp(typo.valuePx, density.density, fontScale)
+        val captionSp = pxToUnscaledSp(typo.captionPx, density.density, fontScale)
+        val clearSp = pxToUnscaledSp(typo.clearPx, density.density, fontScale)
+        val marginPx = with(density) { 6.dp.toPx() }
+
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .height(with(density) { typo.scoreRowHeightPx.toDp() })
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Stat("SCORE", game.score.toString(), Modifier.weight(1.4f), captionSp, titleSp)
+                Stat("LEVEL", game.level.toString(), Modifier.weight(1f), captionSp, titleSp)
+                Stat("LINES", game.lines.toString(), Modifier.weight(1f), captionSp, titleSp)
+                Text(
+                    "II",
+                    fontSize = titleSp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    style = tightTextStyle(titleSp),
+                    modifier = Modifier
+                        .clickable(onClick = onPause)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+            Text(
+                clearText(game.lastClear),
+                color = Color(0xFFFFD54F),
+                fontSize = clearSp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = tightTextStyle(clearSp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(with(density) { typo.clearBandHeightPx.toDp() })
+                    .padding(horizontal = 6.dp),
+            )
+
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val layout = GameLayoutMath.compute(
+                    constraints.maxWidth.toFloat().coerceAtLeast(1f),
+                    constraints.maxHeight.toFloat().coerceAtLeast(1f),
+                    marginPx,
+                )
+                PlayArea(
+                    game = game,
+                    frame = frame,
+                    layout = layout,
+                    onTap = onTap,
+                    onMove = onMove,
+                    onHardDrop = onHardDrop,
+                    onHold = onHold,
+                )
+                when (game.state) {
+                    GameState.PAUSED -> Overlay {
+                        Text("Paused", fontSize = titleSp, color = Color.White, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(24.dp))
+                        Button(onClick = onResume) { Text("Resume") }
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(onClick = onRestart) { Text("Restart") }
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(onClick = onExit) { Text("Quit to menu") }
+                    }
+                    GameState.OVER -> Overlay {
+                        Text("Game Over", fontSize = titleSp, color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("(${game.gameOverReason})", color = Color.Gray)
+                        Spacer(Modifier.height(12.dp))
+                        Text("Score ${game.score}", color = Color.White, fontSize = clearSp)
+                        Text("Lines ${game.lines}  •  Level ${game.level}", color = Color.LightGray)
+                        Text("High score $highScore", color = Color.LightGray)
+                        Spacer(Modifier.height(24.dp))
+                        Button(onClick = onRestart) { Text("Restart") }
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(onClick = onExit) { Text("Menu") }
+                    }
+                    else -> {}
+                }
+            }
+        }
+    }
+}
+
+/** Convert a target pixel size to sp that will render at that size even when font scale is not 1. */
+private fun pxToUnscaledSp(px: Float, density: Float, fontScale: Float): TextUnit =
+    TextUnit(px / density / fontScale, TextUnitType.Sp)
+
+private fun tightTextStyle(size: TextUnit) = TextStyle(
+    fontSize = size,
+    lineHeight = size,
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+    lineHeightStyle = LineHeightStyle(
+        alignment = LineHeightStyle.Alignment.Center,
+        trim = LineHeightStyle.Trim.Both,
+    ),
+)
+
+@Composable
+private fun Modifier.pxBounds(rect: LayoutRect): Modifier {
+    val density = LocalDensity.current
+    return this
+        .offset { IntOffset(rect.x.roundToInt(), rect.y.roundToInt()) }
+        .requiredSize(
+            with(density) { rect.width.coerceAtLeast(1f).toDp() },
+            with(density) { rect.height.coerceAtLeast(1f).toDp() },
+        )
+}
+
+@Composable
+private fun PlayArea(
+    game: Game,
+    frame: Long,
+    layout: GameLayout,
+    onTap: () -> Unit,
+    onMove: (Int) -> Unit,
+    onHardDrop: () -> Unit,
+    onHold: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val fontScale = density.fontScale.coerceAtLeast(0.5f)
+    val labelSp = pxToUnscaledSp(layout.labelTextPx, density.density, fontScale)
+    val nextPieces = game.nextQueue(layout.previewCount)
+
+    Box(
+        Modifier.fillMaxSize().gestures(
+            key = game,
+            cellPx = { layout.cell },
+            onTap = onTap,
+            onMove = onMove,
+            onHardDrop = onHardDrop,
+            onHold = onHold,
+        ),
+    ) {
+        Label("NEXT", layout.nextLabel, labelSp)
+        PieceCircle(nextPieces.firstOrNull(), layout.nextCircle, frame, dim = false)
+        layout.previews.forEachIndexed { i, rect ->
+            PieceCircle(nextPieces.getOrNull(i + 1), rect, frame, dim = false, strokeScale = 0.8f)
+        }
+        layout.divider?.let { div ->
+            Box(Modifier.pxBounds(div).background(Color(0xFF4A4A58)))
+        }
+        Label("HOLD", layout.holdLabel, labelSp)
+        PieceCircle(game.hold, layout.holdCircle, frame, dim = !game.canHold)
+        Canvas(Modifier.pxBounds(layout.field).border(1.dp, Color(0xFF606070))) {
+            frame
+            drawBoard(game)
+        }
+    }
+}
+
+@Composable
+private fun Label(text: String, rect: LayoutRect, size: TextUnit) {
+    Box(Modifier.pxBounds(rect), contentAlignment = Alignment.Center) {
+        Text(
+            text,
+            color = Color.LightGray,
+            fontSize = size,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Visible,
+            style = tightTextStyle(size),
+        )
+    }
+}
+
+@Composable
+private fun PieceCircle(
+    type: PieceType?,
+    rect: LayoutRect,
+    frame: Long,
+    dim: Boolean,
+    strokeScale: Float = 1f,
+) {
+    Canvas(Modifier.pxBounds(rect)) {
+        frame
+        val radius = size.minDimension / 2f - 1f
+        val center = Offset(size.width / 2f, size.height / 2f)
+        drawCircle(Color(0xFF181822), radius, center)
+        val stroke = (size.minDimension * 0.045f * strokeScale).coerceAtLeast(1.5f)
+        val ring = if (dim) Color(0xFF3A3A46) else Color(0xFF808090)
+        drawCircle(ring, radius - stroke / 2f, center, style = Stroke(stroke))
+        if (type == null) return@Canvas
+        val cells = type.states[0]
+        val minC = cells.minOf { it.first }; val maxC = cells.maxOf { it.first }
+        val minR = cells.minOf { it.second }; val maxR = cells.maxOf { it.second }
+        val w = maxC - minC + 1; val h = maxR - minR + 1
+        val inner = radius * 1.15f
+        val cell = minOf(inner / 4.2f, inner / maxOf(w, h).coerceAtLeast(1))
+        val ox = center.x - w * cell / 2f
+        val oy = center.y - h * cell / 2f
+        val color = if (dim) Color(0xFF6A6A74) else type.color()
+        for ((c, r) in cells) drawCell(Offset(ox + (c - minC) * cell, oy + (r - minR) * cell), cell, color)
+    }
+}
+
+private fun clearText(c: ClearResult?): String {
+    if (c == null) return ""
+    val parts = ArrayList<String>()
+    if (c.backToBack) parts += "B2B"
+    val name = when (c.tSpin) {
+        TSpin.FULL -> "T-SPIN"
+        TSpin.MINI -> "MINI T-SPIN"
+        TSpin.NONE -> ""
+    }
+    val lines = arrayOf("", "SINGLE", "DOUBLE", "TRIPLE", "TETRIS")[c.lines]
+    parts += listOf(name, lines).filter { it.isNotEmpty() }.joinToString(" ")
+    if (c.combo > 0) parts += "COMBO ${c.combo}"
+    if (c.perfectClear) parts += "PERFECT CLEAR"
+    return parts.joinToString("  ") + "  +${c.points}"
+}
+
+@Composable
+private fun Stat(label: String, value: String, modifier: Modifier, caption: TextUnit, title: TextUnit) {
+    Column(modifier) {
+        Text(label, color = Color.Gray, fontSize = caption, maxLines = 1, overflow = TextOverflow.Ellipsis, style = tightTextStyle(caption))
+        Text(value, color = Color.White, fontSize = title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = tightTextStyle(title))
+    }
+}
+
+@Composable
+private fun Overlay(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxSize().background(Color(0xCC000000))
+            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        content = content,
+    )
+}
+
+private fun DrawScope.drawCell(topLeft: Offset, cell: Float, color: Color, ghost: Boolean = false) {
+    if (ghost) {
+        drawRect(color.copy(alpha = 0.25f), topLeft + Offset(1f, 1f), Size(cell - 2f, cell - 2f))
+        drawRect(color.copy(alpha = 0.7f), topLeft + Offset(2f, 2f), Size(cell - 4f, cell - 4f), style = Stroke(2f))
+    } else {
+        drawRect(color, topLeft + Offset(1f, 1f), Size(cell - 2f, cell - 2f))
+        drawRect(Color.White.copy(alpha = 0.25f), topLeft + Offset(1f, 1f), Size(cell - 2f, cell * 0.18f))
+    }
+}
+
+private fun DrawScope.drawBoard(game: Game) {
+    val cell = size.width / Game.WIDTH
+    drawRect(Color(0xFF181822))
+    for (x in 1 until Game.WIDTH) drawLine(Color(0xFF24242E), Offset(x * cell, 0f), Offset(x * cell, size.height))
+    for (y in 1 until Game.VISIBLE_HEIGHT) drawLine(Color(0xFF24242E), Offset(0f, y * cell), Offset(size.width, y * cell))
+    fun pos(x: Int, y: Int) = Offset(x * cell, (Game.VISIBLE_HEIGHT - 1 - y) * cell)
+    for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
+        game.board[y][x]?.let { drawCell(pos(x, y), cell, it.color()) }
+    }
+    val cur = game.current ?: return
+    if (game.state != GameState.OVER) {
+        game.ghost()?.let { g -> for (c in g.cells()) if (c.y < Game.VISIBLE_HEIGHT) drawCell(pos(c.x, c.y), cell, cur.type.color(), ghost = true) }
+    }
+    for (c in cur.cells()) if (c.y < Game.VISIBLE_HEIGHT) drawCell(pos(c.x, c.y), cell, cur.type.color())
+}
+
+/**
+ * Touch controls:
+ *  - tap (finger barely moves, released quickly): rotate
+ *  - horizontal drag: one cell of movement per ~0.9 cell-width of finger travel
+ *  - swipe down (decided on release): hard drop
+ *  - swipe up (decided on release): hold
+ * The first time the finger moves past the touch slop, the gesture locks to the dominant axis.
+ */
+private fun Modifier.gestures(
+    key: Any,
+    cellPx: () -> Float,
+    onTap: () -> Unit,
+    onMove: (Int) -> Unit,
+    onHardDrop: () -> Unit,
+    onHold: () -> Unit,
+): Modifier = pointerInput(key) {
+    val slop = viewConfiguration.touchSlop
+    val flingVelocity = 900.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val tracker = VelocityTracker()
+        tracker.addPosition(down.uptimeMillis, down.position)
+        var mode = 0
+        var anchorX = down.position.x
+        while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            tracker.addPosition(change.uptimeMillis, change.position)
+            val dx = change.position.x - down.position.x
+            val dy = change.position.y - down.position.y
+            val cell = cellPx()
+            if (mode == 0 && (abs(dx) > slop || abs(dy) > slop)) {
+                mode = if (abs(dx) >= abs(dy)) 1 else 2
+                anchorX = down.position.x
+            }
+            if (mode == 1) {
+                val step = cell * 0.9f
+                while (change.position.x - anchorX >= step) { onMove(1); anchorX += step }
+                while (change.position.x - anchorX <= -step) { onMove(-1); anchorX -= step }
+            }
+            change.consume()
+            if (!change.pressed) {
+                val duration = change.uptimeMillis - down.uptimeMillis
+                when (mode) {
+                    0 -> if (duration < 350) onTap()
+                    2 -> {
+                        val vy = tracker.calculateVelocity().y
+                        val far = abs(dy) >= cell * 2
+                        val flick = abs(dy) >= cell && abs(vy) >= flingVelocity && vy * dy > 0
+                        if (far || flick) { if (dy > 0) onHardDrop() else onHold() }
+                    }
+                }
+                break
+            }
+        }
+    }
+}
+
+@Preview(name = "720x1280", widthDp = 360, heightDp = 640, showBackground = true, backgroundColor = 0xFF101018)
+@Preview(name = "tall 411x891", widthDp = 411, heightDp = 891, showBackground = true, backgroundColor = 0xFF101018)
+@Preview(name = "16by9 360x640", widthDp = 360, heightDp = 640, showBackground = true, backgroundColor = 0xFF101018)
+@Preview(name = "landscape", widthDp = 640, heightDp = 360, showBackground = true, backgroundColor = 0xFF101018)
+@Preview(name = "tablet", widthDp = 800, heightDp = 1280, showBackground = true, backgroundColor = 0xFF101018)
+@Preview(name = "small 240x400", widthDp = 240, heightDp = 400, showBackground = true, backgroundColor = 0xFF101018)
+@Preview(name = "foldable inner", widthDp = 590, heightDp = 736, showBackground = true, backgroundColor = 0xFF101018)
+@Composable
+private fun GameLayoutPreview() {
+    val game = remember { Game(random = Random(1)) }
+    Box(Modifier.fillMaxSize().background(Bg)) {
+        GameScaffold(
+            game = game,
+            frame = 0L,
+            highScore = 0L,
+            onPause = {},
+            onResume = {},
+            onRestart = {},
+            onExit = {},
+            onTap = {},
+            onMove = {},
+            onHardDrop = {},
+            onHold = {},
+        )
+    }
+}
