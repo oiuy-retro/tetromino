@@ -28,6 +28,11 @@ data class SwipeThresholds(
     val hardDropMinPx: Float get() = maxOf(slopPx, cellPx * SwipeLogic.HARD_DROP_MIN_CELLS)
     val holdMinPx: Float get() = cellPx * SwipeLogic.HOLD_MIN_CELLS
     val holdFarPx: Float get() = cellPx * SwipeLogic.HOLD_FAR_CELLS
+    /**
+     * Horizontal travel, from the position at landing, needed to switch a vertical soft-drop
+     * gesture into sideways sliding after the piece has touched down.
+     */
+    val slideSwitchPx: Float get() = maxOf(slopPx, cellPx * SwipeLogic.SLIDE_SWITCH_CELLS)
 }
 
 /**
@@ -70,6 +75,8 @@ data class SoftDropTracker(
  *  - fast downward flick (speed at lift above the fling speed): hard drop on lift
  *  - fast upward flick: hold on lift, including from inside a soft-drop gesture
  *  - a slow upward movement after a soft drop never holds
+ *  - after the piece has landed, a horizontal move past [SwipeThresholds.slideSwitchPx]
+ *    switches the same finger to sliding
  */
 object SwipeLogic {
     /** Flick speed that separates a hard drop from a soft drop, in dp per second. */
@@ -80,9 +87,19 @@ object SwipeLogic {
     const val HARD_DROP_MIN_CELLS = 0.75f
     const val HOLD_MIN_CELLS = 1f
     const val HOLD_FAR_CELLS = 2f
+    /** Horizontal travel, in cells, that turns a landed soft drop into a slide. */
+    const val SLIDE_SWITCH_CELLS = 0.5f
 
     /** A pointer that never travelled past [slopPx] is a tap, regardless of how long it was held. */
     fun isTap(dx: Float, dy: Float, slopPx: Float): Boolean = abs(dx) <= slopPx && abs(dy) <= slopPx
+
+    /**
+     * After a vertical soft drop, the same finger can start sliding once the piece has landed
+     * and the finger has moved sideways by [SwipeThresholds.slideSwitchPx] from the landing
+     * position. Mid-air soft drops stay locked to the vertical axis so a flick up still holds.
+     */
+    fun shouldSwitchToSlide(dxFromLanding: Float, grounded: Boolean, t: SwipeThresholds): Boolean =
+        grounded && abs(dxFromLanding) >= t.slideSwitchPx
 
     fun release(
         dy: Float,

@@ -107,6 +107,7 @@ fun GameScreen(
         onSoftDrop = { active -> game.setSoftDrop(active) },
         onHardDrop = { game.hardDrop(); frame++ },
         onHold = { game.hold(); frame++ },
+        isGrounded = { game.isGrounded() },
     )
 }
 
@@ -138,6 +139,7 @@ private fun GameScaffold(
     onSoftDrop: (Boolean) -> Unit,
     onHardDrop: () -> Unit,
     onHold: () -> Unit,
+    isGrounded: () -> Boolean,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -195,6 +197,7 @@ private fun GameScaffold(
                     onSoftDrop = onSoftDrop,
                     onHardDrop = onHardDrop,
                     onHold = onHold,
+                    isGrounded = isGrounded,
                 )
                 when (game.state) {
                     GameState.PAUSED -> Overlay {
@@ -285,13 +288,14 @@ private fun PlayArea(
     onSoftDrop: (Boolean) -> Unit,
     onHardDrop: () -> Unit,
     onHold: () -> Unit,
+    isGrounded: () -> Boolean,
 ) {
     val density = LocalDensity.current
     val fontScale = density.fontScale.coerceAtLeast(0.5f)
     val labelSp = pxToUnscaledSp(layout.labelTextPx, density.density, fontScale)
     val nextPieces = game.nextQueue(layout.previewCount)
 
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxSize().gestures(
             key = game,
             cellPx = { layout.cell },
@@ -300,6 +304,7 @@ private fun PlayArea(
             onSoftDrop = onSoftDrop,
             onHardDrop = onHardDrop,
             onHold = onHold,
+            isGrounded = isGrounded,
         ),
     ) {
         Label("NEXT", layout.nextLabel, labelSp)
@@ -312,9 +317,12 @@ private fun PlayArea(
         }
         Label("HOLD", layout.holdLabel, labelSp)
         PieceCircle(game.hold, layout.holdCircle, frame, dim = !game.canHold)
-        Canvas(Modifier.pxBounds(layout.field).border(1.dp, Color(0xFF606070))) {
+        // Canvas extends below the field so cleared blocks can fall off the bottom of the playfield.
+        val fallHeight = (constraints.maxHeight - layout.field.y).coerceAtLeast(layout.field.height)
+        val boardRect = LayoutRect(layout.field.x, layout.field.y, layout.field.width, fallHeight)
+        Canvas(Modifier.pxBounds(boardRect)) {
             frame
-            drawBoard(game)
+            drawBoard(game, fieldHeightPx = layout.field.height)
         }
     }
 }
@@ -410,14 +418,26 @@ private fun DrawScope.drawCell(topLeft: Offset, cell: Float, color: Color, ghost
     }
 }
 
-private fun DrawScope.drawBoard(game: Game) {
+private fun DrawScope.drawBoard(game: Game, fieldHeightPx: Float) {
     val cell = size.width / Game.WIDTH
-    drawRect(Color(0xFF181822))
-    for (x in 1 until Game.WIDTH) drawLine(Color(0xFF24242E), Offset(x * cell, 0f), Offset(x * cell, size.height))
+    val fieldSize = Size(size.width, fieldHeightPx)
+    drawRect(Color(0xFF181822), Offset.Zero, fieldSize)
+    for (x in 1 until Game.WIDTH) drawLine(Color(0xFF24242E), Offset(x * cell, 0f), Offset(x * cell, fieldHeightPx))
     for (y in 1 until Game.VISIBLE_HEIGHT) drawLine(Color(0xFF24242E), Offset(0f, y * cell), Offset(size.width, y * cell))
-    fun pos(x: Int, y: Int) = Offset(x * cell, (Game.VISIBLE_HEIGHT - 1 - y) * cell)
+    drawRect(Color(0xFF606070), Offset.Zero, fieldSize, style = Stroke(2f))
+    fun pos(x: Float, y: Float) = Offset(x * cell, (Game.VISIBLE_HEIGHT - 1 - y) * cell)
+    fun pos(x: Int, y: Int) = pos(x.toFloat(), y.toFloat())
+    val visible = game.displayBoard()
     for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
-        game.board[y][x]?.let { drawCell(pos(x, y), cell, it.color()) }
+        visible[y][x]?.let { drawCell(pos(x, y), cell, it.color()) }
+    }
+    game.lineClearEffect?.let { effect ->
+        for (block in effect.falling) {
+            val y = effect.visualY(block)
+            // Allow drawing below the playfield (and slightly above, if a block started hidden).
+            if (y < Game.VISIBLE_HEIGHT) drawCell(pos(block.x.toFloat(), y.toFloat()), cell, block.type.color())
+        }
+        return
     }
     val cur = game.current ?: return
     if (game.state != GameState.OVER) {
@@ -436,7 +456,10 @@ private fun DrawScope.drawBoard(game: Game) {
  *  - fast upward flick (decided on release): hold, including from a soft drop
  *  - a second finger that taps (never past slop) rotates, and does not disturb the first
  * The first time the primary finger moves past the touch slop, the gesture locks to the
- * dominant axis and never changes. Thresholds live in [SwipeLogic].
+ * dominant axis. After a soft drop has landed, a sideways move of about half a cell from
+ * the landing position switches the same finger to sliding, so the piece can be tucked
+ * during lock delay. Mid-air soft drops stay vertical, so a flick up still holds.
+ * Thresholds live in [SwipeLogic].
  *
  * Rotate is applied on lift, not on touch-down. Doing it on down would be slightly faster,
  * but then a slide would have to undo the rotation. An undo is unsafe: an SRS kick can
@@ -452,6 +475,7 @@ private fun Modifier.gestures(
     onSoftDrop: (Boolean) -> Unit,
     onHardDrop: () -> Unit,
     onHold: () -> Unit,
+    isGrounded: () -> Boolean,
 ): Modifier = pointerInput(key) {
     val slop = viewConfiguration.touchSlop
     val flingPx = SwipeLogic.FLING_DP_PER_SEC.dp.toPx()
@@ -464,6 +488,7 @@ private fun Modifier.gestures(
         var anchorX = down.position.x
         var soft = SoftDropTracker()
         var softOn = false
+        var landingAnchorX: Float? = null
         var primaryDone = false
         val extras = mutableMapOf<Any, androidx.compose.ui.geometry.Offset>()
         val extraMoved = mutableSetOf<Any>()
@@ -482,14 +507,24 @@ private fun Modifier.gestures(
                             mode = if (abs(dx) >= abs(dy)) 1 else 2
                             anchorX = down.position.x
                         }
+                        if (mode == 2 && change.pressed) {
+                            soft = soft.update(dy, tracker.calculateVelocity().y, th)
+                            if (soft.active != softOn) { softOn = soft.active; onSoftDrop(softOn) }
+                            if (isGrounded()) {
+                                val origin = landingAnchorX ?: change.position.x.also { landingAnchorX = it }
+                                if (SwipeLogic.shouldSwitchToSlide(change.position.x - origin, true, th)) {
+                                    mode = 1
+                                    anchorX = origin
+                                    if (softOn) { softOn = false; onSoftDrop(false) }
+                                }
+                            } else {
+                                landingAnchorX = null
+                            }
+                        }
                         if (mode == 1) {
                             val step = cell * 0.9f
                             while (change.position.x - anchorX >= step) { onMove(1); anchorX += step }
                             while (change.position.x - anchorX <= -step) { onMove(-1); anchorX -= step }
-                        }
-                        if (mode == 2 && change.pressed) {
-                            soft = soft.update(dy, tracker.calculateVelocity().y, th)
-                            if (soft.active != softOn) { softOn = soft.active; onSoftDrop(softOn) }
                         }
                         change.consume()
                         if (!change.pressed) primaryUp = true
@@ -558,6 +593,7 @@ private fun GameLayoutPreview() {
             onSoftDrop = {},
             onHardDrop = {},
             onHold = {},
+            isGrounded = { false },
         )
     }
 }

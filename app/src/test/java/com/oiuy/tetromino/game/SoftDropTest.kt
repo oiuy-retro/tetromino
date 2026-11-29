@@ -104,6 +104,28 @@ class SoftDropTest {
         assertTrue("fell ${30 - g.current!!.y}", g.current!!.y <= 30 - 6)
     }
 
+    @Test fun afterSoftDropLandsThePieceCanSlideAndRotateDuringLockDelay() {
+        val g = newGame(1, 1); g.clearBoard()
+        g.debugSetCurrent(ActivePiece(PieceType.T, Rotation.SPAWN, 3, 6))
+        g.setSoftDrop(true)
+        val placed = g.piecesPlaced
+        g.tick(0.30)
+        assertTrue(g.isGrounded())
+        assertEquals(placed, g.piecesPlaced)
+        val y = g.current!!.y
+        assertTrue("slide after landing", g.moveRight())
+        assertEquals(4, g.current!!.x)
+        assertEquals(y, g.current!!.y)
+        assertTrue("rotate after landing", g.rotateCw())
+        assertEquals(Rotation.RIGHT, g.current!!.rotation)
+        // Lock delay was reset by the moves; a short wait must not lock.
+        g.tick(0.3)
+        assertEquals(placed, g.piecesPlaced)
+        assertTrue(g.isGrounded())
+        g.tick(0.25)
+        assertEquals(placed + 1, g.piecesPlaced)
+    }
+
     @Test fun hardDropStillScoresTwoPerRow() {
         val g = newGame(1, 1); g.clearBoard()
         g.debugSetCurrent(ActivePiece(PieceType.O, Rotation.SPAWN, 4, 11))

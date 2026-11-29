@@ -34,6 +34,8 @@ class Game(
         /** A rotate entered this many seconds before the next piece spawns is applied on spawn (IRS-style). */
         const val IRS_BUFFER = 0.12
 
+        fun entryDelaySeconds(rowsCleared: Int): Double = LineClearTiming.duration(rowsCleared)
+
         /** Extra seconds added to the current row after the first successful sideways move. */
         fun firstSlideExtraSeconds(level: Int): Double =
             maxOf(FIRST_SLIDE_GRACE_FLOOR, (FIRST_SLIDE_DWELL - 1.0) * Scoring.secondsPerRow(level))
@@ -94,6 +96,24 @@ class Game(
     /** Clockwise if a rotate is waiting to be applied at the next spawn; null if none. */
     private var bufferedRotateCw: Boolean? = null
     private var bufferedRotateUntil = 0.0
+    /** Incoming piece waiting for the line-clear entry delay to finish. */
+    private var pendingSpawn: PieceType? = null
+    /** Hold pressed during the entry delay (IHS-style): applied when the next piece appears. */
+    private var bufferedHold = false
+    /** Seconds left of the line-clear entry delay. 0 when none is running. */
+    var entryDelayRemaining = 0.0
+        private set
+    /** Presentation-only animation; null when no line-clear animation is playing. */
+    var lineClearEffect: LineClearEffect? = null
+        private set
+
+    val isAwaitingSpawn: Boolean get() = pendingSpawn != null
+
+    /**
+     * Board to draw: during a line-clear animation this is the uncollapsed stack (cleared rows
+     * already empty, the stack above still in place). Otherwise it is the live board.
+     */
+    fun displayBoard(): Array<Array<PieceType?>> = lineClearEffect?.frozenBoard ?: board
 
     init {
         spawn(bag.next())
@@ -148,8 +168,8 @@ class Game(
 
     /**
      * Apply a rotate that was entered shortly before this spawn (guideline IRS-style).
-     * There is no entry delay in this game, so the buffer mainly covers a rotate typed
-     * while no piece is active, just as the previous one has locked.
+     * During a line-clear entry delay the buffer is held until spawn; otherwise it lasts
+     * [IRS_BUFFER] seconds.
      */
     private fun applyBufferedRotate() {
         val cw = bufferedRotateCw ?: return
@@ -159,7 +179,8 @@ class Game(
 
     private fun bufferRotate(clockwise: Boolean) {
         bufferedRotateCw = clockwise
-        bufferedRotateUntil = gameTime + IRS_BUFFER
+        // A rotate typed during the entry delay is held until spawn, not subject to the 120 ms window.
+        bufferedRotateUntil = if (pendingSpawn != null) Double.POSITIVE_INFINITY else gameTime + IRS_BUFFER
     }
 
     private fun bottomOf(p: ActivePiece): Int = p.cells().minOf { it.y }
@@ -167,6 +188,11 @@ class Game(
     /** Hold: once per piece. Stores the current piece, or swaps it with the held one. */
     fun hold(): Boolean {
         if (state != GameState.PLAYING || !canHold) return false
+        if (pendingSpawn != null) {
+            // Initial Hold: remember the press and apply it when the next piece appears.
+            bufferedHold = true
+            return true
+        }
         val cur = current ?: return false
         val previous = hold
         hold = cur.type
@@ -307,10 +333,16 @@ class Game(
     fun pause() { if (state == GameState.PLAYING) { state = GameState.PAUSED; softDropping = false } }
     fun resume() { if (state == GameState.PAUSED) state = GameState.PLAYING }
 
-    /** Advance the game by [seconds] of real time: gravity and lock delay. */
+    /** Advance the game by [seconds] of real time: entry delay, gravity, and lock delay. */
     fun tick(seconds: Double) {
         if (state != GameState.PLAYING) return
         gameTime += seconds
+        if (pendingSpawn != null) {
+            entryDelayRemaining -= seconds
+            lineClearEffect?.let { it.elapsed += seconds }
+            if (entryDelayRemaining <= 0.0) finishEntryDelay()
+            return
+        }
         if (current == null) return
         // Every piece uses the same interval, so every piece falls at the same cells per second.
         val soft = softDropping
@@ -360,27 +392,67 @@ class Game(
         for (c in cur.cells()) board[c.y][c.x] = cur.type
         piecesPlaced++
         current = null
+        softDropping = false
         // Lock out: the whole piece locked above the visible playfield.
         if (cur.cells().all { it.y >= VISIBLE_HEIGHT }) {
             endGame("lock out")
             return
         }
-        val cleared = clearLines()
-        applyScore(cleared, tSpin)
-        canHold = true
-        spawn(bag.next())
+        // Lock out: the whole piece locked above the visible playfield.
+        if (cur.cells().all { it.y >= VISIBLE_HEIGHT }) {
+            endGame("lock out")
+            return
+        }
+        val fullRows = (0 until HEIGHT).filter { y -> board[y].all { it != null } }
+        val cleared = fullRows.size
+        if (cleared > 0) {
+            val full = fullRows.toSet()
+            val falling = fullRows.flatMap { y ->
+                (0 until WIDTH).map { x -> FallingBlock(x, y, board[y][x]!!) }
+            }
+            val frozen = Array(HEIGHT) { y ->
+                Array(WIDTH) { x -> if (y in full) null else board[y][x] }
+            }
+            collapseFullRows(full)
+            applyScore(cleared, tSpin)
+            canHold = true
+            pendingSpawn = bag.next()
+            val effect = LineClearTiming.create(falling, frozen, cleared)
+            lineClearEffect = effect
+            entryDelayRemaining = effect.duration
+        } else {
+            applyScore(0, tSpin)
+            canHold = true
+            spawn(bag.next())
+        }
     }
 
-    private fun clearLines(): Int {
+    private fun finishEntryDelay() {
+        entryDelayRemaining = 0.0
+        lineClearEffect = null
+        val type = pendingSpawn ?: return
+        pendingSpawn = null
+        if (bufferedHold && canHold) {
+            bufferedHold = false
+            val previous = hold
+            hold = type
+            canHold = false
+            spawn(previous ?: bag.next())
+        } else {
+            bufferedHold = false
+            spawn(type)
+        }
+    }
+
+    /** Remove full rows from the logical board. The stack above drops immediately. */
+    private fun collapseFullRows(full: Set<Int>) {
         var write = 0
-        var cleared = 0
         for (y in 0 until HEIGHT) {
-            if (board[y].all { it != null }) { cleared++; continue }
+            if (y in full) continue
             if (write != y) board[write] = board[y]
             write++
         }
         for (y in write until HEIGHT) board[y] = arrayOfNulls(WIDTH)
-        return cleared
     }
 
     private fun applyScore(cleared: Int, tSpin: TSpin) {
@@ -421,10 +493,17 @@ class Game(
     internal fun debugSetCurrent(p: ActivePiece, rotated: Boolean = false, kick: Int = 0) {
         current = p; lastMoveWasRotation = rotated; lastKickIndex = kick; lockResets = 0; lowestY = bottomOf(p); lockTimer = 0.0; touchedGround = false
         firstSlideAvailable = true; gravityTimer = 0.0
+        cancelEntryDelay()
     }
     internal fun debugSetLevel(l: Int) { level = l }
+    private fun cancelEntryDelay() {
+        pendingSpawn = null
+        bufferedHold = false
+        lineClearEffect = null
+        entryDelayRemaining = 0.0
+    }
     /** Tests only: drop the active piece without spawning the next, so IRS can be queued. */
-    internal fun debugDespawn() { current = null; softDropping = false }
+    internal fun debugDespawn() { current = null; softDropping = false; cancelEntryDelay() }
     /** Tests only: spawn [type] through the real spawn path (applies a fresh IRS buffer). */
     internal fun debugSpawn(type: PieceType) { spawn(type) }
 }

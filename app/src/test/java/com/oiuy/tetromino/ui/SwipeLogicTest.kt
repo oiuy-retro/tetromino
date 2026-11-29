@@ -133,4 +133,31 @@ class SwipeLogicTest {
         val tiny = SwipeThresholds(slopPx = 30f, cellPx = 20f, flingPxPerSec = 3000f)
         assertEquals(30f, tiny.softDropStartPx, 0f)
     }
+
+    @Test fun midAirSoftDropDoesNotSwitchToASlide() {
+        assertFalse(SwipeLogic.shouldSwitchToSlide(dxFromLanding = 200f, grounded = false, t = t))
+    }
+
+    @Test fun afterLandingAHalfCellSidewaysSwitchStartsASlide() {
+        assertEquals(50f, t.slideSwitchPx, 0f) // 0.5 cell at 100 px
+        assertFalse(SwipeLogic.shouldSwitchToSlide(dxFromLanding = 49f, grounded = true, t = t))
+        assertTrue(SwipeLogic.shouldSwitchToSlide(dxFromLanding = 50f, grounded = true, t = t))
+        assertTrue(SwipeLogic.shouldSwitchToSlide(dxFromLanding = -50f, grounded = true, t = t))
+    }
+
+    @Test fun flickUpHoldStillWorksAfterLandingIfTheFingerDoesNotSlide() {
+        val s = drag(600f to 200f)
+        assertTrue(s.active)
+        // Still below the start, flick up from the peak: hold. No switch involved.
+        val flicked = s.update(400f, -3500f, t)
+        assertEquals(VerticalRelease.HOLD, SwipeLogic.release(dy = 400f, vy = -3500f, t = t, tracker = flicked))
+        assertFalse(SwipeLogic.shouldSwitchToSlide(dxFromLanding = 20f, grounded = true, t = t))
+    }
+
+    @Test fun slideSwitchThresholdScalesWithCellAndIsAtLeastSlop() {
+        val small = SwipeThresholds(slopPx = 30f, cellPx = 20f, flingPxPerSec = 3000f)
+        assertEquals(30f, small.slideSwitchPx, 0f)
+        val large = SwipeThresholds(slopPx = 8f, cellPx = 80f, flingPxPerSec = 3000f)
+        assertEquals(40f, large.slideSwitchPx, 0f)
+    }
 }
