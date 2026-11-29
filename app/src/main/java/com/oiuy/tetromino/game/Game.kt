@@ -22,6 +22,23 @@ class Game(
         const val PREVIEW = 5
         /** Spawn puts the bounding box top row at y = 21, so pieces appear in rows 21-22 (1-based), just above the visible field. */
         const val SPAWN_TOP = 21
+        /** Guideline soft drop: the piece falls at 20x the current gravity while soft drop is held. */
+        const val SOFT_DROP_FACTOR = 20.0
+        /**
+         * Accessibility aid: the first sideways move of each piece lengthens the time spent on
+         * its current row to this multiple of the level's normal time per row.
+         */
+        const val FIRST_SLIDE_DWELL = 2.0
+        /** The extra time from [FIRST_SLIDE_DWELL] is never shorter than this, so it stays noticeable at high levels. */
+        const val FIRST_SLIDE_GRACE_FLOOR = 0.25
+        /** A rotate entered this many seconds before the next piece spawns is applied on spawn (IRS-style). */
+        const val IRS_BUFFER = 0.12
+
+        fun entryDelaySeconds(rowsCleared: Int): Double = LineClearTiming.duration(rowsCleared)
+
+        /** Extra seconds added to the current row after the first successful sideways move. */
+        fun firstSlideExtraSeconds(level: Int): Double =
+            maxOf(FIRST_SLIDE_GRACE_FLOOR, (FIRST_SLIDE_DWELL - 1.0) * Scoring.secondsPerRow(level))
     }
 
     private val bag = Bag(random)
@@ -56,13 +73,47 @@ class Game(
     var piecesPlaced = 0
         private set
 
+    /** True while the player is holding a soft drop (slow downward drag). Cleared on spawn and pause. */
+    var softDropping = false
+        private set
+
+    /**
+     * Seconds accumulated towards the next gravity step. It is only negative right after the
+     * first-slide grace has been applied (see [FIRST_SLIDE_DWELL]).
+     */
     private var gravityTimer = 0.0
     private var lockTimer = 0.0
     private var lockResets = 0
+    /** Lowest board row any cell of the current piece has reached (lock-reset bookkeeping). */
     private var lowestY = Int.MAX_VALUE
+    /** True until the current piece's first successful sideways move. */
+    private var firstSlideAvailable = true
     private var touchedGround = false
     private var lastMoveWasRotation = false
     private var lastKickIndex = 0
+    /** Elapsed playing time, used only to expire the IRS rotate buffer. */
+    private var gameTime = 0.0
+    /** Clockwise if a rotate is waiting to be applied at the next spawn; null if none. */
+    private var bufferedRotateCw: Boolean? = null
+    private var bufferedRotateUntil = 0.0
+    /** Incoming piece waiting for the line-clear entry delay to finish. */
+    private var pendingSpawn: PieceType? = null
+    /** Hold pressed during the entry delay (IHS-style): applied when the next piece appears. */
+    private var bufferedHold = false
+    /** Seconds left of the line-clear entry delay. 0 when none is running. */
+    var entryDelayRemaining = 0.0
+        private set
+    /** Presentation-only animation; null when no line-clear animation is playing. */
+    var lineClearEffect: LineClearEffect? = null
+        private set
+
+    val isAwaitingSpawn: Boolean get() = pendingSpawn != null
+
+    /**
+     * Board to draw: during a line-clear animation this is the uncollapsed stack (cleared rows
+     * already empty, the stack above still in place). Otherwise it is the live board.
+     */
+    fun displayBoard(): Array<Array<PieceType?>> = lineClearEffect?.frozenBoard ?: board
 
     init {
         spawn(bag.next())
@@ -107,14 +158,41 @@ class Game(
         lockTimer = 0.0
         lockResets = 0
         touchedGround = false
-        lowestY = current!!.y
+        lowestY = bottomOf(current!!)
         lastMoveWasRotation = false
         lastKickIndex = 0
+        firstSlideAvailable = true
+        softDropping = false
+        applyBufferedRotate()
     }
+
+    /**
+     * Apply a rotate that was entered shortly before this spawn (guideline IRS-style).
+     * During a line-clear entry delay the buffer is held until spawn; otherwise it lasts
+     * [IRS_BUFFER] seconds.
+     */
+    private fun applyBufferedRotate() {
+        val cw = bufferedRotateCw ?: return
+        bufferedRotateCw = null
+        if (state == GameState.PLAYING && gameTime <= bufferedRotateUntil) applyRotate(cw)
+    }
+
+    private fun bufferRotate(clockwise: Boolean) {
+        bufferedRotateCw = clockwise
+        // A rotate typed during the entry delay is held until spawn, not subject to the 120 ms window.
+        bufferedRotateUntil = if (pendingSpawn != null) Double.POSITIVE_INFINITY else gameTime + IRS_BUFFER
+    }
+
+    private fun bottomOf(p: ActivePiece): Int = p.cells().minOf { it.y }
 
     /** Hold: once per piece. Stores the current piece, or swaps it with the held one. */
     fun hold(): Boolean {
         if (state != GameState.PLAYING || !canHold) return false
+        if (pendingSpawn != null) {
+            // Initial Hold: remember the press and apply it when the next piece appears.
+            bufferedHold = true
+            return true
+        }
         val cur = current ?: return false
         val previous = hold
         hold = cur.type
@@ -129,8 +207,9 @@ class Game(
     private fun onPieceMoved() {
         val cur = current ?: return
         if (isGrounded()) touchedGround = true
-        if (cur.y < lowestY) {
-            lowestY = cur.y
+        val bottom = bottomOf(cur)
+        if (bottom < lowestY) {
+            lowestY = bottom
             lockResets = 0
             lockTimer = 0.0
         } else if (touchedGround && lockResets < MAX_LOCK_RESETS) {
@@ -150,7 +229,25 @@ class Game(
         current = next
         lastMoveWasRotation = false
         onPieceMoved()
+        applyFirstSlideGrace()
         return true
+    }
+
+    /**
+     * Hidden accessibility aid. The first successful sideways move of each piece keeps it on its
+     * current row for [FIRST_SLIDE_DWELL] times the normal time per row, by pushing the gravity
+     * timer back by one extra row-time, or at least [FIRST_SLIDE_GRACE_FLOOR] seconds. It is used
+     * up even if it has no effect.
+     *
+     * It cannot be used to stall a lock: it only changes the gravity timer, which is irrelevant
+     * while the piece rests on something (it is skipped then), and it never touches the lock
+     * timer or the 15-move reset counter. It does not apply during soft drop.
+     */
+    private fun applyFirstSlideGrace() {
+        if (!firstSlideAvailable) return
+        firstSlideAvailable = false
+        if (softDropping || isGrounded()) return
+        gravityTimer -= firstSlideExtraSeconds(level)
     }
 
     fun rotateCw(): Boolean = rotate(true)
@@ -158,6 +255,14 @@ class Game(
 
     fun rotate(clockwise: Boolean): Boolean {
         if (state != GameState.PLAYING) return false
+        if (current == null) {
+            bufferRotate(clockwise)
+            return false
+        }
+        return applyRotate(clockwise)
+    }
+
+    private fun applyRotate(clockwise: Boolean): Boolean {
         val cur = current ?: return false
         val to = if (clockwise) cur.rotation.cw() else cur.rotation.ccw()
         val kicks = Srs.kicks(cur.type, cur.rotation, to)
@@ -179,9 +284,26 @@ class Game(
         if (state != GameState.PLAYING) return false
         if (!stepDown()) return false
         score += 1
-        gravityTimer = 0.0
         return true
     }
+
+    /**
+     * Start or stop a held soft drop. While on, [tick] drops the piece at [SOFT_DROP_FACTOR] times
+     * gravity (never slower than gravity itself), 1 point per row, and the normal lock delay still
+     * applies on the ground.
+     */
+    fun setSoftDrop(active: Boolean) {
+        if (state != GameState.PLAYING || current == null) { softDropping = false; return }
+        if (active == softDropping) return
+        softDropping = active
+        if (active) {
+            // Keep any time already waited (so toggling cannot stall the piece) but do not
+            // release a burst of rows: at most one row is due immediately.
+            gravityTimer = gravityTimer.coerceIn(0.0, softDropInterval())
+        }
+    }
+
+    private fun softDropInterval(): Double = Scoring.secondsPerRow(level) / SOFT_DROP_FACTOR
 
     /** Drop to the ghost position and lock immediately (2 points per row). */
     fun hardDrop() {
@@ -198,8 +320,8 @@ class Game(
         if (!fits(next)) return false
         current = next
         lastMoveWasRotation = false
-        if (next.y < lowestY) {
-            lowestY = next.y
+        if (bottomOf(next) < lowestY) {
+            lowestY = bottomOf(next)
             lockResets = 0
             lockTimer = 0.0
         }
@@ -208,18 +330,30 @@ class Game(
 
     // ---------------------------------------------------------------- time
 
-    fun pause() { if (state == GameState.PLAYING) state = GameState.PAUSED }
+    fun pause() { if (state == GameState.PLAYING) { state = GameState.PAUSED; softDropping = false } }
     fun resume() { if (state == GameState.PAUSED) state = GameState.PLAYING }
 
-    /** Advance the game by [seconds] of real time: gravity and lock delay. */
+    /** Advance the game by [seconds] of real time: entry delay, gravity, and lock delay. */
     fun tick(seconds: Double) {
-        if (state != GameState.PLAYING || current == null) return
-        val spr = Scoring.secondsPerRow(level)
+        if (state != GameState.PLAYING) return
+        gameTime += seconds
+        if (pendingSpawn != null) {
+            entryDelayRemaining -= seconds
+            lineClearEffect?.let { it.elapsed += seconds }
+            if (entryDelayRemaining <= 0.0) finishEntryDelay()
+            return
+        }
+        if (current == null) return
+        // Every piece uses the same interval, so every piece falls at the same cells per second.
+        val soft = softDropping
+        val interval = if (soft) softDropInterval() else Scoring.secondsPerRow(level)
+        if (soft && gravityTimer < 0.0) gravityTimer = 0.0
         gravityTimer += seconds
         var guard = HEIGHT
-        while (gravityTimer >= spr && guard-- > 0) {
+        while (gravityTimer >= interval && guard-- > 0) {
             if (!stepDown()) { gravityTimer = 0.0; break }
-            gravityTimer -= spr
+            if (soft) score += 1
+            gravityTimer -= interval
         }
         if (isGrounded()) {
             touchedGround = true
@@ -258,27 +392,67 @@ class Game(
         for (c in cur.cells()) board[c.y][c.x] = cur.type
         piecesPlaced++
         current = null
+        softDropping = false
         // Lock out: the whole piece locked above the visible playfield.
         if (cur.cells().all { it.y >= VISIBLE_HEIGHT }) {
             endGame("lock out")
             return
         }
-        val cleared = clearLines()
-        applyScore(cleared, tSpin)
-        canHold = true
-        spawn(bag.next())
+        // Lock out: the whole piece locked above the visible playfield.
+        if (cur.cells().all { it.y >= VISIBLE_HEIGHT }) {
+            endGame("lock out")
+            return
+        }
+        val fullRows = (0 until HEIGHT).filter { y -> board[y].all { it != null } }
+        val cleared = fullRows.size
+        if (cleared > 0) {
+            val full = fullRows.toSet()
+            val falling = fullRows.flatMap { y ->
+                (0 until WIDTH).map { x -> FallingBlock(x, y, board[y][x]!!) }
+            }
+            val frozen = Array(HEIGHT) { y ->
+                Array(WIDTH) { x -> if (y in full) null else board[y][x] }
+            }
+            collapseFullRows(full)
+            applyScore(cleared, tSpin)
+            canHold = true
+            pendingSpawn = bag.next()
+            val effect = LineClearTiming.create(falling, frozen, cleared)
+            lineClearEffect = effect
+            entryDelayRemaining = effect.duration
+        } else {
+            applyScore(0, tSpin)
+            canHold = true
+            spawn(bag.next())
+        }
     }
 
-    private fun clearLines(): Int {
+    private fun finishEntryDelay() {
+        entryDelayRemaining = 0.0
+        lineClearEffect = null
+        val type = pendingSpawn ?: return
+        pendingSpawn = null
+        if (bufferedHold && canHold) {
+            bufferedHold = false
+            val previous = hold
+            hold = type
+            canHold = false
+            spawn(previous ?: bag.next())
+        } else {
+            bufferedHold = false
+            spawn(type)
+        }
+    }
+
+    /** Remove full rows from the logical board. The stack above drops immediately. */
+    private fun collapseFullRows(full: Set<Int>) {
         var write = 0
-        var cleared = 0
         for (y in 0 until HEIGHT) {
-            if (board[y].all { it != null }) { cleared++; continue }
+            if (y in full) continue
             if (write != y) board[write] = board[y]
             write++
         }
         for (y in write until HEIGHT) board[y] = arrayOfNulls(WIDTH)
-        return cleared
     }
 
     private fun applyScore(cleared: Int, tSpin: TSpin) {
@@ -317,7 +491,19 @@ class Game(
 
     /** Replace the active piece (tests only). */
     internal fun debugSetCurrent(p: ActivePiece, rotated: Boolean = false, kick: Int = 0) {
-        current = p; lastMoveWasRotation = rotated; lastKickIndex = kick; lockResets = 0; lowestY = p.y; lockTimer = 0.0; touchedGround = false
+        current = p; lastMoveWasRotation = rotated; lastKickIndex = kick; lockResets = 0; lowestY = bottomOf(p); lockTimer = 0.0; touchedGround = false
+        firstSlideAvailable = true; gravityTimer = 0.0
+        cancelEntryDelay()
     }
     internal fun debugSetLevel(l: Int) { level = l }
+    private fun cancelEntryDelay() {
+        pendingSpawn = null
+        bufferedHold = false
+        lineClearEffect = null
+        entryDelayRemaining = 0.0
+    }
+    /** Tests only: drop the active piece without spawning the next, so IRS can be queued. */
+    internal fun debugDespawn() { current = null; softDropping = false; cancelEntryDelay() }
+    /** Tests only: spawn [type] through the real spawn path (applies a fresh IRS buffer). */
+    internal fun debugSpawn(type: PieceType) { spawn(type) }
 }

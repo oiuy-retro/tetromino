@@ -16,16 +16,21 @@ This is a fan project. It is not affiliated with, endorsed by, or associated wit
 - Scoring (using the level before the clear): single 100, double 300, triple 500, Tetris 800, each multiplied by level. T-spins and mini T-spins use the 3-corner rule; a T-spin that needed the last wall-kick test counts as a full T-spin. Back-to-back difficult clears award 1.5 times the action score. Combos add 50 x combo count x level. Perfect clears add the usual Guideline bonus (including 3200 for a back-to-back Tetris perfect clear). Soft drop awards 1 point per row; hard drop awards 2.
 - Game over on block out (a new piece overlaps the stack at spawn) and lock out (a piece locks entirely above the visible field).
 - The game pauses when the app goes to the background.
+- When lines clear, those blocks fly toward the player (they grow, fade, and drift outward) from left to right. The remaining stack eases down into place during the last part of the animation. A single takes 0.35 seconds and a Tetris takes 0.50 seconds; the next piece appears when the animation finishes. A rotate or hold typed during that wait is applied to the new piece.
 
 ## Controls and gestures
 
 - Tap: rotate. The Options screen chooses clockwise or counterclockwise. That setting is saved on the device.
 - Drag left or right: move the piece one column for about every 0.9 cell-widths of finger travel. The piece follows the finger back and forth.
-- Swipe down: hard drop. Swipe up: hold (store the current piece, or swap it with the held piece).
+- Slow drag down: soft drop. The piece falls at 20 times gravity while the finger stays down, for 1 point per row. It does not lock the moment it lands; the normal lock delay still applies. Lifting the finger stops it. Once it has started, a small upward movement of about a quarter of a cell also stops it. After the piece has landed, a sideways move of about half a cell with the same finger switches to sliding so you can still tuck or rotate it during the lock delay. You can also lift and swipe or tap as usual.
+- Fast flick down: hard drop, decided when the finger lifts. It needs a flick faster than about 1000 dp per second that travels at least three quarters of a cell. A long but slow drag is a soft drop, never a hard drop.
+- Swipe up: hold (store the current piece, or swap it with the held piece). A swipe that never soft-dropped still holds if it travels at least two cells, or is a fast flick (at least about 1000 dp per second) of at least one cell. After a soft drop, only a deliberate fast flick up holds; a slow move up never does.
+- Pause button: top-right corner. The Pause screen offers Resume, Restart, and Quit to menu.
+- A second finger can tap to rotate while the first is sliding or soft dropping. That second touch does not move or drop the piece.
 
-A gesture is locked to the first direction the finger clearly moves in (past Android's touch slop). A sideways drag never hard-drops or holds, and a vertical swipe never shifts the piece. Hard drop and hold are decided when the finger lifts. They need a swipe of at least two cells, or a fast flick (at least about 900 dp per second) of at least one cell. A short, slow vertical wiggle does nothing.
+A gesture is locked to the first direction the finger clearly moves in (past Android's touch slop). A sideways drag never soft-drops, hard-drops, or holds, and a vertical drag never shifts the piece. A short, slow vertical wiggle does nothing. After a piece locks, a held soft drop ends; start a new drag for the next piece.
 
-There is no soft-drop gesture, so it cannot be confused with a hard drop. Soft drop exists in the game engine and could be added later as a button or a carefully separated gesture.
+A tap rotates as soon as the finger lifts, as long as it never moved past the touch slop. There is no tap timeout. A rotate entered in the 120 milliseconds before the next piece appears is applied when that piece spawns.
 
 Touches work anywhere in the play area, including over the next and hold circles.
 
@@ -60,11 +65,9 @@ The release APK is written under `app/build/outputs/apk/release/`. Keep the keys
 
 ## Limitations
 
-- There is no delay between a piece locking and the next piece appearing, and no line-clear animation delay.
 - The screen is portrait only.
 - There is no sound or music.
 - A game in progress is not saved if the system kills the app.
-- Soft drop is not available from a touch gesture.
 - Graphics are plain coloured blocks with a simple ghost outline.
 
 ## License

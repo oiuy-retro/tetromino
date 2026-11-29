@@ -19,9 +19,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +44,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.oiuy.tetromino.game.ClearResult
 import com.oiuy.tetromino.game.Game
 import com.oiuy.tetromino.game.GameState
+import com.oiuy.tetromino.game.LineClearEffect
 import com.oiuy.tetromino.game.PieceType
 import com.oiuy.tetromino.game.TSpin
 import kotlinx.coroutines.isActive
@@ -100,8 +107,10 @@ fun GameScreen(
         onExit = onExit,
         onTap = { if (tapRotatesClockwise) game.rotateCw() else game.rotateCcw(); frame++ },
         onMove = { dir -> if (dir < 0) game.moveLeft() else game.moveRight(); frame++ },
+        onSoftDrop = { active -> game.setSoftDrop(active) },
         onHardDrop = { game.hardDrop(); frame++ },
         onHold = { game.hold(); frame++ },
+        isGrounded = { game.isGrounded() },
     )
 }
 
@@ -130,8 +139,10 @@ private fun GameScaffold(
     onExit: () -> Unit,
     onTap: () -> Unit,
     onMove: (Int) -> Unit,
+    onSoftDrop: (Boolean) -> Unit,
     onHardDrop: () -> Unit,
     onHold: () -> Unit,
+    isGrounded: () -> Boolean,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -142,6 +153,9 @@ private fun GameScaffold(
         val captionSp = pxToUnscaledSp(typo.captionPx, density.density, fontScale)
         val clearSp = pxToUnscaledSp(typo.clearPx, density.density, fontScale)
         val marginPx = with(density) { 6.dp.toPx() }
+        val playH = (constraints.maxHeight - typo.hudHeightPx).coerceAtLeast(1f)
+        val layout = GameLayoutMath.compute(screenW, playH, marginPx)
+        val fieldOriginY = typo.hudHeightPx + layout.field.y
 
         Column(Modifier.fillMaxSize()) {
             Row(
@@ -153,16 +167,13 @@ private fun GameScaffold(
                 Stat("SCORE", game.score.toString(), Modifier.weight(1.4f), captionSp, titleSp)
                 Stat("LEVEL", game.level.toString(), Modifier.weight(1f), captionSp, titleSp)
                 Stat("LINES", game.lines.toString(), Modifier.weight(1f), captionSp, titleSp)
-                Text(
-                    "II",
-                    fontSize = titleSp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    style = tightTextStyle(titleSp),
-                    modifier = Modifier
-                        .clickable(onClick = onPause)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                )
+                if (game.state != GameState.OVER) {
+                    PauseButton(
+                        sizePx = typo.pauseButtonPx,
+                        onClick = onPause,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
             }
             Text(
                 clearText(game.lastClear),
@@ -177,46 +188,75 @@ private fun GameScaffold(
                     .padding(horizontal = 6.dp),
             )
 
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                val layout = GameLayoutMath.compute(
-                    constraints.maxWidth.toFloat().coerceAtLeast(1f),
-                    constraints.maxHeight.toFloat().coerceAtLeast(1f),
-                    marginPx,
-                )
+            Box(Modifier.fillMaxWidth().weight(1f)) {
                 PlayArea(
                     game = game,
                     frame = frame,
                     layout = layout,
                     onTap = onTap,
                     onMove = onMove,
+                    onSoftDrop = onSoftDrop,
                     onHardDrop = onHardDrop,
                     onHold = onHold,
+                    isGrounded = isGrounded,
                 )
-                when (game.state) {
-                    GameState.PAUSED -> Overlay {
-                        Text("Paused", fontSize = titleSp, color = Color.White, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(24.dp))
-                        Button(onClick = onResume) { Text("Resume") }
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedButton(onClick = onRestart) { Text("Restart") }
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedButton(onClick = onExit) { Text("Quit to menu") }
-                    }
-                    GameState.OVER -> Overlay {
-                        Text("Game Over", fontSize = titleSp, color = Color.White, fontWeight = FontWeight.Bold)
-                        Text("(${game.gameOverReason})", color = Color.Gray)
-                        Spacer(Modifier.height(12.dp))
-                        Text("Score ${game.score}", color = Color.White, fontSize = clearSp)
-                        Text("Lines ${game.lines}  •  Level ${game.level}", color = Color.LightGray)
-                        Text("High score $highScore", color = Color.LightGray)
-                        Spacer(Modifier.height(24.dp))
-                        Button(onClick = onRestart) { Text("Restart") }
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedButton(onClick = onExit) { Text("Menu") }
-                    }
-                    else -> {}
-                }
             }
+        }
+        // Drawn over the playfield, next/hold, and the score row so flying blocks can
+        // grow toward the player. The pause and game-over overlays sit above this.
+        Canvas(Modifier.fillMaxSize()) {
+            frame
+            val effect = game.lineClearEffect ?: return@Canvas
+            drawFlyingBlocks(effect, Offset(layout.field.x, fieldOriginY), layout.cell)
+        }
+        when (game.state) {
+            GameState.PAUSED -> Overlay {
+                Text("Paused", fontSize = titleSp, color = Color.White, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(24.dp))
+                Button(onClick = onResume) { Text("Resume") }
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = onRestart) { Text("Restart") }
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = onExit) { Text("Quit to menu") }
+            }
+            GameState.OVER -> Overlay {
+                Text("Game Over", fontSize = titleSp, color = Color.White, fontWeight = FontWeight.Bold)
+                Text("(${game.gameOverReason})", color = Color.Gray)
+                Spacer(Modifier.height(12.dp))
+                Text("Score ${game.score}", color = Color.White, fontSize = clearSp)
+                Text("Lines ${game.lines}  •  Level ${game.level}", color = Color.LightGray)
+                Text("High score $highScore", color = Color.LightGray)
+                Spacer(Modifier.height(24.dp))
+                Button(onClick = onRestart) { Text("Restart") }
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = onExit) { Text("Menu") }
+            }
+            else -> {}
+        }
+    }
+}
+
+/** Pause button for the top-right corner: a ring with two bars, sized from the score row so it never clips. */
+@Composable
+private fun PauseButton(sizePx: Float, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
+    val size = with(density) { sizePx.toDp() }
+    Canvas(
+        modifier
+            .requiredSize(size)
+            .semantics { contentDescription = "Pause"; role = Role.Button }
+            .clickable(onClick = onClick),
+    ) {
+        val r = this.size.minDimension / 2f
+        val c = Offset(this.size.width / 2f, this.size.height / 2f)
+        drawCircle(Color(0xFF181822), r, c)
+        drawCircle(Color(0xFF9090A0), r - 1.5f, c, style = Stroke(3f))
+        val barW = r * 0.22f
+        val barH = r * 0.9f
+        val gap = r * 0.2f
+        for (sign in listOf(-1f, 1f)) {
+            val left = c.x + sign * (gap / 2f + barW / 2f) - barW / 2f
+            drawRect(Color.White, Offset(left, c.y - barH / 2f), Size(barW, barH))
         }
     }
 }
@@ -253,22 +293,26 @@ private fun PlayArea(
     layout: GameLayout,
     onTap: () -> Unit,
     onMove: (Int) -> Unit,
+    onSoftDrop: (Boolean) -> Unit,
     onHardDrop: () -> Unit,
     onHold: () -> Unit,
+    isGrounded: () -> Boolean,
 ) {
     val density = LocalDensity.current
     val fontScale = density.fontScale.coerceAtLeast(0.5f)
     val labelSp = pxToUnscaledSp(layout.labelTextPx, density.density, fontScale)
     val nextPieces = game.nextQueue(layout.previewCount)
 
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxSize().gestures(
             key = game,
             cellPx = { layout.cell },
             onTap = onTap,
             onMove = onMove,
+            onSoftDrop = onSoftDrop,
             onHardDrop = onHardDrop,
             onHold = onHold,
+            isGrounded = isGrounded,
         ),
     ) {
         Label("NEXT", layout.nextLabel, labelSp)
@@ -375,7 +419,7 @@ private fun DrawScope.drawCell(topLeft: Offset, cell: Float, color: Color, ghost
         drawRect(color.copy(alpha = 0.7f), topLeft + Offset(2f, 2f), Size(cell - 4f, cell - 4f), style = Stroke(2f))
     } else {
         drawRect(color, topLeft + Offset(1f, 1f), Size(cell - 2f, cell - 2f))
-        drawRect(Color.White.copy(alpha = 0.25f), topLeft + Offset(1f, 1f), Size(cell - 2f, cell * 0.18f))
+        drawRect(Color.White.copy(alpha = 0.25f * color.alpha), topLeft + Offset(1f, 1f), Size(cell - 2f, cell * 0.18f))
     }
 }
 
@@ -384,7 +428,18 @@ private fun DrawScope.drawBoard(game: Game) {
     drawRect(Color(0xFF181822))
     for (x in 1 until Game.WIDTH) drawLine(Color(0xFF24242E), Offset(x * cell, 0f), Offset(x * cell, size.height))
     for (y in 1 until Game.VISIBLE_HEIGHT) drawLine(Color(0xFF24242E), Offset(0f, y * cell), Offset(size.width, y * cell))
-    fun pos(x: Int, y: Int) = Offset(x * cell, (Game.VISIBLE_HEIGHT - 1 - y) * cell)
+    fun pos(x: Float, y: Float) = Offset(x * cell, (Game.VISIBLE_HEIGHT - 1 - y) * cell)
+    fun pos(x: Int, y: Int) = pos(x.toFloat(), y.toFloat())
+    val effect = game.lineClearEffect
+    if (effect != null) {
+        for (block in effect.settling) {
+            val y = effect.visualY(block)
+            if (y < Game.VISIBLE_HEIGHT && y + 1f > 0f) {
+                drawCell(pos(block.x.toFloat(), y.toFloat()), cell, block.type.color())
+            }
+        }
+        return
+    }
     for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
         game.board[y][x]?.let { drawCell(pos(x, y), cell, it.color()) }
     }
@@ -395,60 +450,143 @@ private fun DrawScope.drawBoard(game: Game) {
     for (c in cur.cells()) if (c.y < Game.VISIBLE_HEIGHT) drawCell(pos(c.x, c.y), cell, cur.type.color())
 }
 
+/** Flying line-clear blocks, drawn in full-screen coordinates so they can pass over the other UI. */
+private fun DrawScope.drawFlyingBlocks(effect: LineClearEffect, fieldOrigin: Offset, cell: Float) {
+    for (block in effect.falling) {
+        val pose = effect.pose(block)
+        if (pose.alpha <= 0.01f) continue
+        val center = Offset(
+            fieldOrigin.x + pose.x.toFloat() * cell,
+            fieldOrigin.y + (Game.VISIBLE_HEIGHT - pose.y.toFloat()) * cell,
+        )
+        rotate(pose.rotationDeg, pivot = center) {
+            scale(pose.scale, pivot = center) {
+                val topLeft = Offset(center.x - cell / 2f, center.y - cell / 2f)
+                drawCell(topLeft, cell, block.type.color().copy(alpha = pose.alpha))
+            }
+        }
+    }
+}
+
 /**
  * Touch controls:
- *  - tap (finger barely moves, released quickly): rotate
+ *  - tap (finger never moves past touch slop; decided on lift, no duration cap): rotate
  *  - horizontal drag: one cell of movement per ~0.9 cell-width of finger travel
- *  - swipe down (decided on release): hard drop
- *  - swipe up (decided on release): hold
- * The first time the finger moves past the touch slop, the gesture locks to the dominant axis.
+ *  - slow downward drag: soft drop while the finger stays down
+ *  - a small upward movement (about a quarter of a cell) ends soft drop
+ *  - fast downward flick (decided on release): hard drop
+ *  - fast upward flick (decided on release): hold, including from a soft drop
+ *  - a second finger that taps (never past slop) rotates, and does not disturb the first
+ * The first time the primary finger moves past the touch slop, the gesture locks to the
+ * dominant axis. After a soft drop has landed, a sideways move of about half a cell from
+ * the landing position switches the same finger to sliding, so the piece can be tucked
+ * during lock delay. Mid-air soft drops stay vertical, so a flick up still holds.
+ * Thresholds live in [SwipeLogic].
+ *
+ * Rotate is applied on lift, not on touch-down. Doing it on down would be slightly faster,
+ * but then a slide would have to undo the rotation. An undo is unsafe: an SRS kick can
+ * shift the piece, lock-delay resets would be consumed, and a reverse rotation may not
+ * land on the original cell. The only delay is the time the finger is down. A second
+ * finger can rotate while the first is still dragging.
  */
 private fun Modifier.gestures(
     key: Any,
     cellPx: () -> Float,
     onTap: () -> Unit,
     onMove: (Int) -> Unit,
+    onSoftDrop: (Boolean) -> Unit,
     onHardDrop: () -> Unit,
     onHold: () -> Unit,
+    isGrounded: () -> Boolean,
 ): Modifier = pointerInput(key) {
     val slop = viewConfiguration.touchSlop
-    val flingVelocity = 900.dp.toPx()
+    val flingPx = SwipeLogic.FLING_DP_PER_SEC.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
+        val primaryId = down.id
         val tracker = VelocityTracker()
         tracker.addPosition(down.uptimeMillis, down.position)
         var mode = 0
         var anchorX = down.position.x
-        while (true) {
-            val event = awaitPointerEvent()
-            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-            tracker.addPosition(change.uptimeMillis, change.position)
-            val dx = change.position.x - down.position.x
-            val dy = change.position.y - down.position.y
-            val cell = cellPx()
-            if (mode == 0 && (abs(dx) > slop || abs(dy) > slop)) {
-                mode = if (abs(dx) >= abs(dy)) 1 else 2
-                anchorX = down.position.x
-            }
-            if (mode == 1) {
-                val step = cell * 0.9f
-                while (change.position.x - anchorX >= step) { onMove(1); anchorX += step }
-                while (change.position.x - anchorX <= -step) { onMove(-1); anchorX -= step }
-            }
-            change.consume()
-            if (!change.pressed) {
-                val duration = change.uptimeMillis - down.uptimeMillis
-                when (mode) {
-                    0 -> if (duration < 350) onTap()
-                    2 -> {
-                        val vy = tracker.calculateVelocity().y
-                        val far = abs(dy) >= cell * 2
-                        val flick = abs(dy) >= cell && abs(vy) >= flingVelocity && vy * dy > 0
-                        if (far || flick) { if (dy > 0) onHardDrop() else onHold() }
+        var soft = SoftDropTracker()
+        var softOn = false
+        var landingAnchorX: Float? = null
+        var primaryDone = false
+        val extras = mutableMapOf<Any, androidx.compose.ui.geometry.Offset>()
+        val extraMoved = mutableSetOf<Any>()
+        try {
+            while (true) {
+                val event = awaitPointerEvent()
+                val cell = cellPx()
+                val th = SwipeThresholds(slop, cell, flingPx)
+                var primaryUp = false
+                for (change in event.changes) {
+                    if (change.id == primaryId) {
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        val dx = change.position.x - down.position.x
+                        val dy = change.position.y - down.position.y
+                        if (mode == 0 && (abs(dx) > slop || abs(dy) > slop)) {
+                            mode = if (abs(dx) >= abs(dy)) 1 else 2
+                            anchorX = down.position.x
+                        }
+                        if (mode == 2 && change.pressed) {
+                            soft = soft.update(dy, tracker.calculateVelocity().y, th)
+                            if (soft.active != softOn) { softOn = soft.active; onSoftDrop(softOn) }
+                            if (isGrounded()) {
+                                val origin = landingAnchorX ?: change.position.x.also { landingAnchorX = it }
+                                if (SwipeLogic.shouldSwitchToSlide(change.position.x - origin, true, th)) {
+                                    mode = 1
+                                    anchorX = origin
+                                    if (softOn) { softOn = false; onSoftDrop(false) }
+                                }
+                            } else {
+                                landingAnchorX = null
+                            }
+                        }
+                        if (mode == 1) {
+                            val step = cell * 0.9f
+                            while (change.position.x - anchorX >= step) { onMove(1); anchorX += step }
+                            while (change.position.x - anchorX <= -step) { onMove(-1); anchorX -= step }
+                        }
+                        change.consume()
+                        if (!change.pressed) primaryUp = true
+                    } else if (!change.pressed && change.id !in extras && change.id !in extraMoved) {
+                        // Primary already ended; ignore leftover up events we never tracked.
+                    } else {
+                        // A second pointer may only rotate (a tap). It never moves the
+                        // primary finger's anchor, axis, velocity, or soft-drop state.
+                        val id = change.id
+                        if (id !in extras) extras[id] = change.position
+                        val start = extras[id]!!
+                        if (!SwipeLogic.isTap(change.position.x - start.x, change.position.y - start.y, slop)) {
+                            extraMoved.add(id)
+                        }
+                        change.consume()
+                        if (!change.pressed) {
+                            if (id !in extraMoved) onTap()
+                            extras.remove(id)
+                            extraMoved.remove(id)
+                        }
                     }
                 }
-                break
+                if (primaryUp && !primaryDone) {
+                    primaryDone = true
+                    if (softOn) { softOn = false; onSoftDrop(false) }
+                    val primary = event.changes.first { it.id == primaryId }
+                    val dy = primary.position.y - down.position.y
+                    when (mode) {
+                        0 -> onTap()
+                        2 -> when (SwipeLogic.release(dy, tracker.calculateVelocity().y, th, soft)) {
+                            VerticalRelease.HARD_DROP -> onHardDrop()
+                            VerticalRelease.HOLD -> onHold()
+                            VerticalRelease.NONE -> {}
+                        }
+                    }
+                }
+                if (primaryDone && extras.isEmpty()) break
             }
+        } finally {
+            if (softOn) onSoftDrop(false)
         }
     }
 }
@@ -474,8 +612,10 @@ private fun GameLayoutPreview() {
             onExit = {},
             onTap = {},
             onMove = {},
+            onSoftDrop = {},
             onHardDrop = {},
             onHold = {},
+            isGrounded = { false },
         )
     }
 }
