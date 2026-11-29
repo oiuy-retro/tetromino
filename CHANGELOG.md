@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 (Unreleased)
+
+- The game-over collapse plays again during normal play. In 0.3.0 the Game Over menu could appear at once, with no falling sections, because a lifecycle observer replayed ON_RESUME (or a resume without a prior leave) and that skipped the collapse. The collapse is now skipped only if the app actually went to the background while it was running, or when you return after that.
+
 ## 0.3.0 (2026-11-29)
 
 - Game-over animation: when the game ends, the floor of the playfield drops out and the stack falls away in same-colour connected sections, one at a time from left to right (a blocked section waits until the path under it is clear). Each section falls with gravity-like acceleration. A typical game over lasts a couple of seconds, and a full board finishes in at most about 2.8 seconds by shortening the stagger between sections. If no remaining section can fall, the rest drop together after a short timeout. A tap skips the animation. The Game Over screen fades in at the end (or at once if you skip) and is then usable as before. Scoring is unchanged.

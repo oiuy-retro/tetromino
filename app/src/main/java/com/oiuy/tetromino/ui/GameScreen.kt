@@ -39,9 +39,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.graphics.Brush
 import com.oiuy.tetromino.game.ClearResult
 import com.oiuy.tetromino.game.Game
@@ -72,7 +69,6 @@ fun GameScreen(
     var best by remember(highScore) { mutableLongStateOf(highScore) }
     // Bumped on ON_RESUME so withFrameNanos is restarted if the previous clock hung.
     var frameClock by remember { mutableIntStateOf(0) }
-    var inForeground by remember { mutableStateOf(true) }
 
     LaunchedEffect(game, frameClock) {
         var last = -1L
@@ -90,27 +86,11 @@ fun GameScreen(
         }
     }
 
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, game) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
-                    inForeground = false
-                    game.onLeaveForeground()
-                    frame++
-                }
-                Lifecycle.Event.ON_RESUME -> {
-                    game.onEnterForeground()
-                    inForeground = true
-                    frameClock++
-                    frame++
-                }
-                else -> {}
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    GameLifecycleEffect(
+        game = game,
+        onRestartFrameClock = { frameClock++ },
+        onInvalidate = { frame++ },
+    )
 
     BackHandler {
         if (game.state == GameState.PLAYING) { game.pause(); frame++ } else onExit()
@@ -132,7 +112,6 @@ fun GameScreen(
         onHold = { game.hold(); frame++ },
         isGrounded = { game.isGrounded() },
         onSkipGameOver = { game.skipGameOverAnimation(); frame++ },
-        inForeground = inForeground,
     )
 }
 
@@ -166,7 +145,6 @@ private fun GameScaffold(
     onHold: () -> Unit,
     isGrounded: () -> Boolean,
     onSkipGameOver: () -> Unit,
-    inForeground: Boolean = true,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -247,9 +225,10 @@ private fun GameScaffold(
             GameState.OVER -> GameOverLayer(
                 game = game,
                 frame = frame,
-                // Menu visibility is state: over + (collapse done/skipped), or the
-                // frame loop is not running because the app left the foreground.
-                showMenu = game.showGameOverMenu || !inForeground,
+                // Menu visibility is state only: over + (collapse done or skipped).
+                // Do not use a foreground flag here — a false or replayed value
+                // would hide the collapse during normal play.
+                showMenu = game.showGameOverMenu,
                 highScore = highScore,
                 titleSp = titleSp,
                 clearSp = clearSp,
