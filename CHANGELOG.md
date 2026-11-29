@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0
+## 0.2.0 (2026-11-29)
 
 - Soft drop: a slow drag down makes the piece fall at 20 times gravity while the finger stays down, 1 point per row, with the normal lock delay. A fast flick down still hard drops on lift. Thresholds scale with screen density and the size of a cell. After soft drop has started, a small upward move of about a quarter of a cell ends it; a slow move up never holds. A deliberate fast flick up still holds, including from inside a soft-drop gesture. After a soft-dropped piece lands, a sideways move of about half a cell with the same finger switches to sliding, so the piece can still be moved and rotated during the lock delay.
 - Line-clear animation: the blocks in each cleared row fly toward the player (they grow to about 1.8 times, fade, tumble a little, and drift outward) one column at a time, left to right. Every cleared row starts together. The remaining stack eases down into place during the last 0.16 seconds, overlapping the end of the fall, so there is no snap. The whole animation (and the wait before the next piece appears) is 0.35 seconds for a single, up to 0.50 seconds for a Tetris. A rotate or hold typed during that wait is applied when the next piece appears. Pause freezes the animation.
