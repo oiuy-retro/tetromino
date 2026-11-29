@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 (Unreleased)
+
+- Game-over animation: when the game ends, the floor of the playfield drops out and the stack falls away in same-colour connected sections, one at a time from left to right (a blocked section waits until the path under it is clear). Each section falls with gravity-like acceleration. A typical game over lasts a couple of seconds, and a full board finishes in at most about 2.8 seconds by shortening the stagger between sections. If no remaining section can fall, the rest drop together after a short timeout. A tap skips the animation. The Game Over screen fades in at the end (or at once if you skip) and is then usable as before. Leaving the app or pausing freezes the animation; coming back continues it. Scoring is unchanged.
+
+
 ## 0.2.0 (2026-11-29)
 
 - Soft drop: a slow drag down makes the piece fall at 20 times gravity while the finger stays down, 1 point per row, with the normal lock delay. A fast flick down still hard drops on lift. Thresholds scale with screen density and the size of a cell. After soft drop has started, a small upward move of about a quarter of a cell ends it; a slow move up never holds. A deliberate fast flick up still holds, including from inside a soft-drop gesture. After a soft-dropped piece lands, a sideways move of about half a cell with the same finger switches to sliding, so the piece can still be moved and rotated during the lock delay.
