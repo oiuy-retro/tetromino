@@ -375,6 +375,36 @@ class Game(
         gameOverEffect?.skip()
     }
 
+    /**
+     * The Restart/Menu overlay is derived from state, not from a one-shot UI event:
+     * the game is over and the collapse has finished or been skipped.
+     */
+    val showGameOverMenu: Boolean
+        get() = state == GameState.OVER && (gameOverEffect == null || gameOverEffect!!.finished)
+
+    /**
+     * The app is leaving the foreground (ON_PAUSE or ON_STOP).
+     * A playing game pauses; an ended game skips the collapse so the Game Over
+     * menu does not depend on the frame loop resuming.
+     */
+    fun onLeaveForeground() {
+        when (state) {
+            GameState.PLAYING -> pause()
+            GameState.OVER -> skipGameOverAnimation()
+            GameState.PAUSED -> {}
+        }
+    }
+
+    /**
+     * The app has come back (ON_RESUME). A paused game stays paused (the Pause
+     * screen handles Resume). If a game-over collapse is still running — for
+     * example because ON_PAUSE was missed or the skip was not composed — finish
+     * it now so the menu is visible even if the frame clock does not restart.
+     */
+    fun onEnterForeground() {
+        if (state == GameState.OVER) skipGameOverAnimation()
+    }
+
     /** Advance the game by [seconds] of real time: entry delay, gravity, and lock delay. */
     fun tick(seconds: Double) {
         if (state == GameState.OVER) {

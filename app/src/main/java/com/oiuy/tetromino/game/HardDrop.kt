@@ -71,15 +71,15 @@ data class HardDropEffect(
 
 object HardDropTiming {
     /** Shortest slide, for a one-row hard drop. */
-    const val MIN_DURATION = 0.060
+    const val MIN_DURATION = 0.040
     /** Longest slide, even from the top of the field. */
-    const val MAX_DURATION = 0.100
+    const val MAX_DURATION = 0.070
     /** Extra seconds per row after the first, before the cap. */
-    const val PER_ROW = 0.002
+    const val PER_ROW = 0.0015
     /** How long the smear stays after landing, fading as the next piece appears. */
-    const val TRAIL_DURATION = 0.200
+    const val TRAIL_DURATION = 0.320
     /** Peak alpha of the motion-blur trail; kept faint. */
-    const val TRAIL_ALPHA = 0.22f
+    const val TRAIL_ALPHA = 0.35f
 
     fun duration(rows: Int): Double {
         if (rows <= 0) return 0.0

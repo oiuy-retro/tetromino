@@ -13,13 +13,13 @@ class HardDropTest {
 
     @Test fun durationScalesWithDistanceAndIsCapped() {
         assertEquals(0.0, HardDropTiming.duration(0), 0.0)
-        assertEquals(0.060, HardDropTiming.duration(1), 1e-9)
-        assertEquals(0.062, HardDropTiming.duration(2), 1e-9)
-        assertEquals(0.098, HardDropTiming.duration(20), 1e-9)
-        assertEquals(0.100, HardDropTiming.duration(21), 1e-9)
-        assertEquals(0.100, HardDropTiming.duration(40), 1e-9)
+        assertEquals(0.040, HardDropTiming.duration(1), 1e-9)
+        assertEquals(0.0415, HardDropTiming.duration(2), 1e-9)
+        assertEquals(0.0685, HardDropTiming.duration(20), 1e-9)
+        assertEquals(0.070, HardDropTiming.duration(21), 1e-9)
+        assertEquals(0.070, HardDropTiming.duration(40), 1e-9)
         for (n in 1..40) {
-            assertTrue("n=$n", HardDropTiming.duration(n) in 0.060..0.100)
+            assertTrue("n=$n", HardDropTiming.duration(n) in 0.040..0.070)
         }
     }
 
@@ -87,7 +87,7 @@ class HardDropTest {
         assertEquals(1f * HardDropTiming.TRAIL_ALPHA, g.hardDropEffect!!.trailAlpha(), 1e-4f)
         g.tick(HardDropTiming.TRAIL_DURATION / 2)
         val mid = g.hardDropEffect!!.trailAlpha()
-        assertTrue("half-fade $mid", mid in 0.04f..0.12f) // (0.5^2) * 0.22 = 0.055
+        assertTrue("half-fade $mid", mid in 0.06f..0.15f) // (0.5^2) * 0.35 = 0.0875
         g.tick(HardDropTiming.TRAIL_DURATION / 2 + 1e-9)
         assertNull(g.hardDropEffect)
     }
