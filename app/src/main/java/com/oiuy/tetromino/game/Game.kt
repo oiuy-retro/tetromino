@@ -109,9 +109,6 @@ class Game(
     /** Presentation-only game-over collapse; set when the game ends, even on an empty stack. */
     var gameOverEffect: GameOverEffect? = null
         private set
-    /** True while a pause or background freeze holds the game-over animation. */
-    var gameOverFrozen = false
-        private set
 
     /** True while the game-over collapse is still playing (not finished or skipped). */
     val isGameOverAnimating: Boolean
@@ -340,30 +337,34 @@ class Game(
 
     // ---------------------------------------------------------------- time
 
+    /**
+     * Pause a playing game. Auto-pause when the app goes to the background uses this too.
+     * If the game is already over, the collapse is skipped so the Game Over screen is
+     * usable at once. The state stays [GameState.OVER]; auto-pause never applies after
+     * the game has ended.
+     */
     fun pause() {
         if (state == GameState.PLAYING) {
             state = GameState.PAUSED
             softDropping = false
         } else if (state == GameState.OVER) {
-            gameOverFrozen = true
+            skipGameOverAnimation()
         }
     }
 
     fun resume() {
         if (state == GameState.PAUSED) state = GameState.PLAYING
-        else if (state == GameState.OVER) gameOverFrozen = false
     }
 
     /** Jump the game-over collapse to the end so the Game Over screen is usable at once. */
     fun skipGameOverAnimation() {
         gameOverEffect?.skip()
-        gameOverFrozen = false
     }
 
     /** Advance the game by [seconds] of real time: entry delay, gravity, and lock delay. */
     fun tick(seconds: Double) {
         if (state == GameState.OVER) {
-            if (!gameOverFrozen) gameOverEffect?.let { it.elapsed += seconds }
+            gameOverEffect?.let { it.elapsed += seconds }
             return
         }
         if (state != GameState.PLAYING) return
@@ -517,7 +518,6 @@ class Game(
         state = GameState.OVER
         gameOverReason = reason
         softDropping = false
-        gameOverFrozen = false
         val extra = current?.cells()?.map { it to current!!.type } ?: emptyList()
         gameOverEffect = GameOverCollapse.create(board, extra)
     }

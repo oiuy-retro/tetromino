@@ -88,12 +88,9 @@ fun GameScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, game) {
         val observer = LifecycleEventObserver { _, event ->
+            // PLAYING -> Pause screen. OVER -> skip the collapse so Restart/Menu are visible.
+            // Do not auto-resume on ON_RESUME; the Pause screen handles that.
             if (event == Lifecycle.Event.ON_PAUSE) { game.pause(); frame++ }
-            // Coming back from the background should unfreeze a game-over collapse,
-            // but must not auto-resume a paused game (the Pause screen handles that).
-            if (event == Lifecycle.Event.ON_RESUME && game.state == GameState.OVER) {
-                game.resume(); frame++
-            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }

@@ -19,7 +19,7 @@ android {
         applicationId = "com.oiuy.tetromino"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
+        versionCode = 12
         versionName = "0.3.0"
     }
 

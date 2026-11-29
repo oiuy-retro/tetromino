@@ -303,32 +303,48 @@ class GameOverTest {
         assertTrue(g.gameOverEffect!!.sections.isNotEmpty())
     }
 
-    @Test fun tickAdvancesTheAnimationOnlyWhileOverAndUnfrozen() {
+    @Test fun pausingDuringGameOverSkipsStraightToTheGameOverScreen() {
         val g = newGame(); g.clearBoard()
         g.board[0][0] = PieceType.T
         g.debugEndGame("block out")
         val effect = g.gameOverEffect!!
-        assertEquals(0.0, effect.elapsed, 0.0)
-
-        g.pause()
-        assertTrue(g.gameOverFrozen)
-        g.tick(1.0)
-        assertEquals(0.0, effect.elapsed, 0.0)
+        g.tick(0.20)
+        assertTrue(g.isGameOverAnimating)
         assertFalse(effect.finished)
+        val score = g.score
+
+        // Auto-pause on background uses pause(); it must not move the game to PAUSED
+        // (the pause button is already hidden) and must reveal Restart/Menu at once.
+        g.pause()
+        assertEquals(GameState.OVER, g.state)
+        assertTrue(effect.finished)
+        assertFalse(g.isGameOverAnimating)
+        assertEquals(1f, effect.overlayAlpha(), 1e-5f)
+        assertEquals(score, g.score)
 
         g.resume()
-        assertFalse(g.gameOverFrozen)
-        g.tick(0.25)
-        assertEquals(0.25, effect.elapsed, 1e-9)
-
-        g.skipGameOverAnimation()
+        assertEquals("resume must not return a finished game to play", GameState.OVER, g.state)
         assertTrue(effect.finished)
-        assertFalse(g.gameOverFrozen)
         assertFalse(g.isGameOverAnimating)
+        assertEquals(score, g.score)
+    }
+
+    @Test fun pausingWhenGameOverHasAlreadyFinishedIsANoOp() {
+        val g = newGame(); g.clearBoard()
+        g.board[0][4] = PieceType.L
+        g.debugEndGame("lock out")
+        g.skipGameOverAnimation()
+        val effect = g.gameOverEffect!!
         val end = effect.elapsed
-        g.tick(1.0)
-        assertEquals(end + 1.0, effect.elapsed, 1e-9)
+        val score = g.score
+        val lines = g.lines
+        g.pause()
+        g.resume()
+        assertEquals(GameState.OVER, g.state)
+        assertEquals(end, effect.elapsed, 0.0)
         assertTrue(effect.finished)
+        assertEquals(score, g.score)
+        assertEquals(lines, g.lines)
     }
 
     @Test fun skipAndPauseDoNotChangeTheScore() {
@@ -345,6 +361,7 @@ class GameOverTest {
         assertEquals(score, g.score)
         assertEquals(lines, g.lines)
         assertEquals(GameState.OVER, g.state)
+        assertTrue(g.gameOverEffect!!.finished)
     }
 
     @Test fun aRealBoardNeverNeedsTheFailsafe() {

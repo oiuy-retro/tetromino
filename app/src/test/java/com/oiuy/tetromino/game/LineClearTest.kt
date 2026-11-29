@@ -166,13 +166,18 @@ class LineClearTest {
         val remaining = g.entryDelayRemaining
         val elapsed = g.lineClearEffect!!.elapsed
         g.pause()
+        assertEquals(GameState.PAUSED, g.state)
         g.tick(1.0)
         assertEquals(remaining, g.entryDelayRemaining, 1e-9)
         assertEquals(elapsed, g.lineClearEffect!!.elapsed, 1e-9)
-        assertNull(g.current)
+        assertNull("line-clear is not skipped on pause / background", g.current)
+        assertTrue(g.isAwaitingSpawn)
+        assertNotNull(g.lineClearEffect)
         g.resume()
+        assertEquals(GameState.PLAYING, g.state)
         g.tick(remaining + 0.01)
         assertNotNull(g.current)
+        assertFalse(g.isAwaitingSpawn)
     }
 
     @Test fun gravityAndLockDoNotTickDuringTheEntryDelay() {
