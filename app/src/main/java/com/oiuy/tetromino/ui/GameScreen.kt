@@ -19,6 +19,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
@@ -42,6 +44,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.oiuy.tetromino.game.ClearResult
 import com.oiuy.tetromino.game.Game
 import com.oiuy.tetromino.game.GameState
+import com.oiuy.tetromino.game.LineClearEffect
 import com.oiuy.tetromino.game.PieceType
 import com.oiuy.tetromino.game.TSpin
 import kotlinx.coroutines.isActive
@@ -150,6 +153,9 @@ private fun GameScaffold(
         val captionSp = pxToUnscaledSp(typo.captionPx, density.density, fontScale)
         val clearSp = pxToUnscaledSp(typo.clearPx, density.density, fontScale)
         val marginPx = with(density) { 6.dp.toPx() }
+        val playH = (constraints.maxHeight - typo.hudHeightPx).coerceAtLeast(1f)
+        val layout = GameLayoutMath.compute(screenW, playH, marginPx)
+        val fieldOriginY = typo.hudHeightPx + layout.field.y
 
         Column(Modifier.fillMaxSize()) {
             Row(
@@ -182,12 +188,7 @@ private fun GameScaffold(
                     .padding(horizontal = 6.dp),
             )
 
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                val layout = GameLayoutMath.compute(
-                    constraints.maxWidth.toFloat().coerceAtLeast(1f),
-                    constraints.maxHeight.toFloat().coerceAtLeast(1f),
-                    marginPx,
-                )
+            Box(Modifier.fillMaxWidth().weight(1f)) {
                 PlayArea(
                     game = game,
                     frame = frame,
@@ -199,31 +200,38 @@ private fun GameScaffold(
                     onHold = onHold,
                     isGrounded = isGrounded,
                 )
-                when (game.state) {
-                    GameState.PAUSED -> Overlay {
-                        Text("Paused", fontSize = titleSp, color = Color.White, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(24.dp))
-                        Button(onClick = onResume) { Text("Resume") }
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedButton(onClick = onRestart) { Text("Restart") }
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedButton(onClick = onExit) { Text("Quit to menu") }
-                    }
-                    GameState.OVER -> Overlay {
-                        Text("Game Over", fontSize = titleSp, color = Color.White, fontWeight = FontWeight.Bold)
-                        Text("(${game.gameOverReason})", color = Color.Gray)
-                        Spacer(Modifier.height(12.dp))
-                        Text("Score ${game.score}", color = Color.White, fontSize = clearSp)
-                        Text("Lines ${game.lines}  •  Level ${game.level}", color = Color.LightGray)
-                        Text("High score $highScore", color = Color.LightGray)
-                        Spacer(Modifier.height(24.dp))
-                        Button(onClick = onRestart) { Text("Restart") }
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedButton(onClick = onExit) { Text("Menu") }
-                    }
-                    else -> {}
-                }
             }
+        }
+        // Drawn over the playfield, next/hold, and the score row so flying blocks can
+        // grow toward the player. The pause and game-over overlays sit above this.
+        Canvas(Modifier.fillMaxSize()) {
+            frame
+            val effect = game.lineClearEffect ?: return@Canvas
+            drawFlyingBlocks(effect, Offset(layout.field.x, fieldOriginY), layout.cell)
+        }
+        when (game.state) {
+            GameState.PAUSED -> Overlay {
+                Text("Paused", fontSize = titleSp, color = Color.White, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(24.dp))
+                Button(onClick = onResume) { Text("Resume") }
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = onRestart) { Text("Restart") }
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = onExit) { Text("Quit to menu") }
+            }
+            GameState.OVER -> Overlay {
+                Text("Game Over", fontSize = titleSp, color = Color.White, fontWeight = FontWeight.Bold)
+                Text("(${game.gameOverReason})", color = Color.Gray)
+                Spacer(Modifier.height(12.dp))
+                Text("Score ${game.score}", color = Color.White, fontSize = clearSp)
+                Text("Lines ${game.lines}  •  Level ${game.level}", color = Color.LightGray)
+                Text("High score $highScore", color = Color.LightGray)
+                Spacer(Modifier.height(24.dp))
+                Button(onClick = onRestart) { Text("Restart") }
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = onExit) { Text("Menu") }
+            }
+            else -> {}
         }
     }
 }
@@ -317,12 +325,9 @@ private fun PlayArea(
         }
         Label("HOLD", layout.holdLabel, labelSp)
         PieceCircle(game.hold, layout.holdCircle, frame, dim = !game.canHold)
-        // Canvas extends below the field so cleared blocks can fall off the bottom of the playfield.
-        val fallHeight = (constraints.maxHeight - layout.field.y).coerceAtLeast(layout.field.height)
-        val boardRect = LayoutRect(layout.field.x, layout.field.y, layout.field.width, fallHeight)
-        Canvas(Modifier.pxBounds(boardRect)) {
+        Canvas(Modifier.pxBounds(layout.field).border(1.dp, Color(0xFF606070))) {
             frame
-            drawBoard(game, fieldHeightPx = layout.field.height)
+            drawBoard(game)
         }
     }
 }
@@ -414,36 +419,53 @@ private fun DrawScope.drawCell(topLeft: Offset, cell: Float, color: Color, ghost
         drawRect(color.copy(alpha = 0.7f), topLeft + Offset(2f, 2f), Size(cell - 4f, cell - 4f), style = Stroke(2f))
     } else {
         drawRect(color, topLeft + Offset(1f, 1f), Size(cell - 2f, cell - 2f))
-        drawRect(Color.White.copy(alpha = 0.25f), topLeft + Offset(1f, 1f), Size(cell - 2f, cell * 0.18f))
+        drawRect(Color.White.copy(alpha = 0.25f * color.alpha), topLeft + Offset(1f, 1f), Size(cell - 2f, cell * 0.18f))
     }
 }
 
-private fun DrawScope.drawBoard(game: Game, fieldHeightPx: Float) {
+private fun DrawScope.drawBoard(game: Game) {
     val cell = size.width / Game.WIDTH
-    val fieldSize = Size(size.width, fieldHeightPx)
-    drawRect(Color(0xFF181822), Offset.Zero, fieldSize)
-    for (x in 1 until Game.WIDTH) drawLine(Color(0xFF24242E), Offset(x * cell, 0f), Offset(x * cell, fieldHeightPx))
+    drawRect(Color(0xFF181822))
+    for (x in 1 until Game.WIDTH) drawLine(Color(0xFF24242E), Offset(x * cell, 0f), Offset(x * cell, size.height))
     for (y in 1 until Game.VISIBLE_HEIGHT) drawLine(Color(0xFF24242E), Offset(0f, y * cell), Offset(size.width, y * cell))
-    drawRect(Color(0xFF606070), Offset.Zero, fieldSize, style = Stroke(2f))
     fun pos(x: Float, y: Float) = Offset(x * cell, (Game.VISIBLE_HEIGHT - 1 - y) * cell)
     fun pos(x: Int, y: Int) = pos(x.toFloat(), y.toFloat())
-    val visible = game.displayBoard()
-    for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
-        visible[y][x]?.let { drawCell(pos(x, y), cell, it.color()) }
-    }
-    game.lineClearEffect?.let { effect ->
-        for (block in effect.falling) {
+    val effect = game.lineClearEffect
+    if (effect != null) {
+        for (block in effect.settling) {
             val y = effect.visualY(block)
-            // Allow drawing below the playfield (and slightly above, if a block started hidden).
-            if (y < Game.VISIBLE_HEIGHT) drawCell(pos(block.x.toFloat(), y.toFloat()), cell, block.type.color())
+            if (y < Game.VISIBLE_HEIGHT && y + 1f > 0f) {
+                drawCell(pos(block.x.toFloat(), y.toFloat()), cell, block.type.color())
+            }
         }
         return
+    }
+    for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
+        game.board[y][x]?.let { drawCell(pos(x, y), cell, it.color()) }
     }
     val cur = game.current ?: return
     if (game.state != GameState.OVER) {
         game.ghost()?.let { g -> for (c in g.cells()) if (c.y < Game.VISIBLE_HEIGHT) drawCell(pos(c.x, c.y), cell, cur.type.color(), ghost = true) }
     }
     for (c in cur.cells()) if (c.y < Game.VISIBLE_HEIGHT) drawCell(pos(c.x, c.y), cell, cur.type.color())
+}
+
+/** Flying line-clear blocks, drawn in full-screen coordinates so they can pass over the other UI. */
+private fun DrawScope.drawFlyingBlocks(effect: LineClearEffect, fieldOrigin: Offset, cell: Float) {
+    for (block in effect.falling) {
+        val pose = effect.pose(block)
+        if (pose.alpha <= 0.01f) continue
+        val center = Offset(
+            fieldOrigin.x + pose.x.toFloat() * cell,
+            fieldOrigin.y + (Game.VISIBLE_HEIGHT - pose.y.toFloat()) * cell,
+        )
+        rotate(pose.rotationDeg, pivot = center) {
+            scale(pose.scale, pivot = center) {
+                val topLeft = Offset(center.x - cell / 2f, center.y - cell / 2f)
+                drawCell(topLeft, cell, block.type.color().copy(alpha = pose.alpha))
+            }
+        }
+    }
 }
 
 /**

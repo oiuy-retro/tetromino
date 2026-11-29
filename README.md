@@ -16,6 +16,7 @@ This is a fan project. It is not affiliated with, endorsed by, or associated wit
 - Scoring (using the level before the clear): single 100, double 300, triple 500, Tetris 800, each multiplied by level. T-spins and mini T-spins use the 3-corner rule; a T-spin that needed the last wall-kick test counts as a full T-spin. Back-to-back difficult clears award 1.5 times the action score. Combos add 50 x combo count x level. Perfect clears add the usual Guideline bonus (including 3200 for a back-to-back Tetris perfect clear). Soft drop awards 1 point per row; hard drop awards 2.
 - Game over on block out (a new piece overlaps the stack at spawn) and lock out (a piece locks entirely above the visible field).
 - The game pauses when the app goes to the background.
+- When lines clear, those blocks fly toward the player (they grow, fade, and drift outward) from left to right. The remaining stack eases down into place during the last part of the animation. A single takes 0.35 seconds and a Tetris takes 0.50 seconds; the next piece appears when the animation finishes. A rotate or hold typed during that wait is applied to the new piece.
 
 ## Controls and gestures
 
@@ -64,11 +65,9 @@ The release APK is written under `app/build/outputs/apk/release/`. Keep the keys
 
 ## Limitations
 
-- There is no delay between a piece locking and the next piece appearing, and no line-clear animation delay.
 - The screen is portrait only.
 - There is no sound or music.
 - A game in progress is not saved if the system kills the app.
-- Soft drop is not available from a touch gesture.
 - Graphics are plain coloured blocks with a simple ghost outline.
 
 ## License

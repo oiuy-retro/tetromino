@@ -21,6 +21,13 @@ class LineClearTest {
         return g
     }
 
+    private fun effect(rows: Int, stackY: Int = 2): LineClearEffect {
+        val falling = (0 until 10).map { FallingBlock(it, 0, PieceType.Z) }
+        val frozen = Array(Game.HEIGHT) { arrayOfNulls<PieceType>(Game.WIDTH) }
+        frozen[stackY][4] = PieceType.T
+        return LineClearTiming.create(falling, frozen, rows)
+    }
+
     @Test fun durationScalesWithRowCountAndNeverExceeds500ms() {
         assertEquals(0.0, LineClearTiming.duration(0), 0.0)
         assertEquals(0.35, LineClearTiming.duration(1), 1e-9)
@@ -31,6 +38,18 @@ class LineClearTest {
         for (n in 1..8) assertTrue("n=$n", LineClearTiming.duration(n) <= 0.50)
         assertEquals(0.35, Game.entryDelaySeconds(1), 1e-9)
         assertEquals(0.50, Game.entryDelaySeconds(4), 1e-9)
+    }
+
+    @Test fun collapseOverlapsTheFallAndFinishesWithIt() {
+        for (n in 1..4) {
+            val e = effect(n)
+            val d = LineClearTiming.duration(n)
+            assertEquals(d, e.duration, 1e-9)
+            assertEquals(0.16, e.collapseDuration, 1e-9)
+            assertEquals(d - 0.16, e.collapseStart, 1e-9)
+            assertTrue("fall covers the whole delay", e.stagger * 9 + e.fallDuration > e.collapseStart)
+            assertEquals(d, e.collapseStart + e.collapseDuration, 1e-9)
+        }
     }
 
     @Test fun singleClearUses350msEntryDelayAndDoesNotSpawnDuringIt() {
@@ -74,31 +93,72 @@ class LineClearTest {
         assertEquals(PieceType.I, g.board[0][9])
         assertEquals(PieceType.Z, g.board[1][0]) // was row 2
         assertNull(g.current)
-        // Presentation still shows the uncollapsed stack.
+        // Presentation still shows the uncollapsed stack at t = 0.
         val shown = g.displayBoard()
         assertNull("cleared row is empty in the snapshot", shown[0][0])
         assertEquals(PieceType.Z, shown[1][0])
         assertEquals(PieceType.I, shown[1][9])
         assertEquals(PieceType.Z, shown[2][0])
+        val settling = g.lineClearEffect!!.settling.first { it.x == 0 && it.startY == 2 }
+        assertEquals(1, settling.drop)
+        assertEquals(2.0, g.lineClearEffect!!.visualY(settling), 1e-9)
     }
 
-    @Test fun fallingBlocksStartTogetherOnTheLeftAndLeaveTheField() {
-        val falling = (0 until 10).map { FallingBlock(it, 0, PieceType.Z) }
-        val frozen = Array(Game.HEIGHT) { arrayOfNulls<PieceType>(Game.WIDTH) }
-        val effect = LineClearTiming.create(falling, frozen, 1)
-        assertEquals(0.35, effect.duration, 1e-9)
-        assertEquals(0.35, effect.stagger * 9 + effect.fallDuration, 1e-9)
-        // Column 0 starts immediately; column 9 has not started after one stagger.
-        effect.elapsed = 0.0
-        assertEquals(0.0, effect.visualY(falling[0]), 1e-9)
-        effect.elapsed = effect.stagger / 2
-        assertTrue(effect.visualY(falling[0]) < 0.0)
-        assertEquals(0.0, effect.visualY(falling[9]), 1e-9)
-        // When the last column's fall finishes, every block is at or below the off-screen line.
-        effect.elapsed = effect.duration
-        for (b in falling) {
-            assertTrue("col ${b.x} y=${effect.visualY(b)}", effect.visualY(b) <= -LineClearTiming.OFF_SCREEN_CELLS + 1e-6)
+    @Test fun flyingBlocksStartLeftToRightAndMoveTowardTheViewer() {
+        val e = effect(1)
+        val first = e.falling[0]
+        val last = e.falling[9]
+        assertEquals(0.35, e.duration, 1e-9)
+        assertEquals(0.35, e.stagger * 9 + e.fallDuration, 1e-9)
+        e.elapsed = 0.0
+        val atRest = e.pose(first)
+        assertEquals(0.5, atRest.x, 1e-9)
+        assertEquals(0.5, atRest.y, 1e-9)
+        assertEquals(1f, atRest.scale, 1e-5f)
+        assertEquals(1f, atRest.alpha, 1e-5f)
+        assertEquals(0f, atRest.rotationDeg, 1e-5f)
+        assertEquals(0.0, e.fallProgress(last), 0.0)
+
+        e.elapsed = e.stagger / 2
+        assertTrue(e.fallProgress(first) > 0.0)
+        assertEquals(0.0, e.fallProgress(last), 0.0)
+        val mid = e.pose(first)
+        assertTrue("scales up", mid.scale > 1f)
+        assertTrue("drifts outward (left)", mid.x < 0.5)
+        assertTrue("drops a little", mid.y < 0.5)
+
+        e.elapsed = e.duration
+        for (b in e.falling) {
+            val pose = e.pose(b)
+            assertEquals("col ${b.x} finished", 1.0, e.fallProgress(b), 1e-9)
+            assertEquals(LineClearTiming.PEAK_SCALE, pose.scale, 1e-5f)
+            assertEquals(0f, pose.alpha, 1e-5f)
+            val outward = (b.x + 0.5 - 5.0)
+            val expectedX = b.x + 0.5 + outward * LineClearTiming.DRIFT
+            assertEquals("col ${b.x} drift", expectedX, pose.x, 1e-6)
+            assertEquals(b.startY + 0.5 - LineClearTiming.DROP, pose.y, 1e-6)
+            assertTrue(kotlin.math.abs(pose.rotationDeg) > 0f)
         }
+        // Left and right sides drift away from the centre, opposite ways.
+        assertTrue(e.pose(e.falling[0]).x < e.pose(e.falling[9]).x)
+        assertTrue(e.pose(e.falling[0]).rotationDeg != 0f)
+    }
+
+    @Test fun remainingRowsEaseOutDownward() {
+        val e = effect(1, stackY = 2)
+        val block = e.settling.single { it.x == 4 && it.startY == 2 }
+        assertEquals(1, block.drop)
+        e.elapsed = e.collapseStart
+        assertEquals(0.0, e.collapseProgress(), 1e-9)
+        assertEquals(2.0, e.visualY(block), 1e-9)
+        e.elapsed = e.collapseStart + e.collapseDuration / 2
+        val half = e.collapseProgress()
+        assertTrue("ease-out has already covered more than half the travel: $half", half > 0.5)
+        assertTrue(e.visualY(block) < 2.0)
+        assertTrue(e.visualY(block) > 1.0)
+        e.elapsed = e.duration
+        assertEquals(1.0, e.collapseProgress(), 1e-9)
+        assertEquals(1.0, e.visualY(block), 1e-9)
     }
 
     @Test fun pauseFreezesTheEntryDelayAndTheAnimation() {
