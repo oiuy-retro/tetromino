@@ -3,6 +3,7 @@
 ## 0.3.0 (Unreleased)
 
 - Game-over animation: when the game ends, the floor of the playfield drops out and the stack falls away in same-colour connected sections, one at a time from left to right (a blocked section waits until the path under it is clear). Each section falls with gravity-like acceleration. A typical game over lasts a couple of seconds, and a full board finishes in at most about 2.8 seconds by shortening the stagger between sections. If no remaining section can fall, the rest drop together after a short timeout. A tap skips the animation. The Game Over screen fades in at the end (or at once if you skip) and is then usable as before. Leaving the app or pausing freezes the animation; coming back continues it. Scoring is unchanged.
+- Game-over collapse is clipped to the top and sides of the playfield, with the bottom left open so blocks can fall off the screen. Cells in the hidden buffer above the visible field appear from the top edge instead of drawing over the next queue, hold, score row, or pause button.
 
 
 ## 0.2.0 (2026-11-29)

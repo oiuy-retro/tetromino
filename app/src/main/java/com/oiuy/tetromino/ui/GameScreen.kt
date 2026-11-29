@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -210,8 +211,9 @@ private fun GameScaffold(
                 )
             }
         }
-        // Drawn over the playfield, next/hold, and the score row so flying blocks can
-        // grow toward the player. The pause and game-over overlays sit above this.
+        // Line-clear blocks are drawn over the playfield and HUD so they can grow
+        // toward the player. Game-over falls are clipped to the playfield's top
+        // edge, with the bottom left open. Overlays sit above this canvas.
         Canvas(Modifier.fillMaxSize()) {
             frame
             game.lineClearEffect?.let { drawFlyingBlocks(it, Offset(layout.field.x, fieldOriginY), layout.cell) }
@@ -531,18 +533,22 @@ private fun DrawScope.drawBoard(game: Game) {
 
 /** Game-over sections that have started falling, drawn in full-screen coordinates so they can leave the field. */
 private fun DrawScope.drawFallingGameOver(effect: GameOverEffect, fieldOrigin: Offset, cell: Float) {
-    for (drop in effect.drops) {
-        if (!effect.hasStarted(drop)) continue
-        val color = drop.section.type.color()
-        for (c in drop.section.cells) {
-            val y = effect.visualY(c, drop).toFloat()
-            val topLeft = Offset(
-                fieldOrigin.x + c.x * cell,
-                fieldOrigin.y + (Game.VISIBLE_HEIGHT - 1 - y) * cell,
-            )
-            if (topLeft.y > size.height || topLeft.y + cell < 0f) continue
-            if (topLeft.x + cell < 0f || topLeft.x > size.width) continue
-            drawCell(topLeft, cell, color)
+    val clip = GameOverDraw.fallClip(fieldOrigin.x, fieldOrigin.y, cell, size.height)
+    clipRect(clip.x, clip.y, clip.right, clip.bottom) {
+        for (drop in effect.drops) {
+            if (!effect.hasStarted(drop)) continue
+            val color = drop.section.type.color()
+            for (c in drop.section.cells) {
+                val y = effect.visualY(c, drop).toFloat()
+                val topLeft = Offset(
+                    fieldOrigin.x + c.x * cell,
+                    GameOverDraw.cellTopY(fieldOrigin.y, cell, y),
+                )
+                // Fully above the playfield (still in the hidden buffer) or off the canvas.
+                if (topLeft.y + cell <= clip.y || topLeft.y > size.height) continue
+                if (topLeft.x + cell < clip.x || topLeft.x > clip.right) continue
+                drawCell(topLeft, cell, color)
+            }
         }
     }
 }
