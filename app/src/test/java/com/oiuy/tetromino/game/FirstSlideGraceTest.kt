@@ -75,6 +75,7 @@ class FirstSlideGraceTest {
         g.debugSetCurrent(ActivePiece(PieceType.O, Rotation.SPAWN, 4, 5))
         assertTrue(g.moveRight())                       // uses piece 1's grace
         g.hardDrop()                                    // next piece spawns
+        g.flushHardDropSlide()
         assertTrue(g.moveRight())
         val y = g.current!!.y
         g.tick(1.99); assertEquals(y, g.current!!.y)

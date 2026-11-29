@@ -42,10 +42,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.graphics.Brush
 import com.oiuy.tetromino.game.ClearResult
 import com.oiuy.tetromino.game.Game
 import com.oiuy.tetromino.game.GameOverEffect
 import com.oiuy.tetromino.game.GameState
+import com.oiuy.tetromino.game.HardDropEffect
 import com.oiuy.tetromino.game.LineClearEffect
 import com.oiuy.tetromino.game.PieceType
 import com.oiuy.tetromino.game.TSpin
@@ -508,7 +510,23 @@ private fun DrawScope.drawBoard(game: Game) {
         }
         return
     }
+    val hard = game.hardDropEffect
+    val sliding = hard != null && !hard.slideFinished
     val effect = game.lineClearEffect
+    if (sliding) {
+        val shown = game.displayBoard()
+        for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
+            shown[y][x]?.let { drawCell(pos(x, y), cell, it.color()) }
+        }
+        drawHardDropTrail(hard!!, cell, ::pos)
+        for (c in hard.startCells) {
+            val y = hard.visualY(c.y)
+            if (y < Game.VISIBLE_HEIGHT && y + 1f > 0f) {
+                drawCell(pos(c.x.toFloat(), y.toFloat()), cell, hard.type.color())
+            }
+        }
+        return
+    }
     if (effect != null) {
         for (block in effect.settling) {
             val y = effect.visualY(block)
@@ -516,16 +534,51 @@ private fun DrawScope.drawBoard(game: Game) {
                 drawCell(pos(block.x.toFloat(), y.toFloat()), cell, block.type.color())
             }
         }
+        if (hard != null) drawHardDropTrail(hard, cell, ::pos)
         return
     }
+    val shown = game.displayBoard()
     for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
-        game.board[y][x]?.let { drawCell(pos(x, y), cell, it.color()) }
+        shown[y][x]?.let { drawCell(pos(x, y), cell, it.color()) }
     }
+    if (hard != null) drawHardDropTrail(hard, cell, ::pos)
     val cur = game.current ?: return
     if (game.state != GameState.OVER) {
         game.ghost()?.let { g -> for (c in g.cells()) if (c.y < Game.VISIBLE_HEIGHT) drawCell(pos(c.x, c.y), cell, cur.type.color(), ghost = true) }
     }
     for (c in cur.cells()) if (c.y < Game.VISIBLE_HEIGHT) drawCell(pos(c.x, c.y), cell, cur.type.color())
+}
+
+/** Faint vertical smear of a hard-dropped piece, clipped to the visible field. */
+private fun DrawScope.drawHardDropTrail(
+    effect: HardDropEffect,
+    cell: Float,
+    pos: (Float, Float) -> Offset,
+) {
+    val fade = effect.trailAlpha()
+    if (fade <= 0.01f) return
+    val color = effect.type.color()
+    for (trail in effect.trails) {
+        val bottom = effect.trailBottom(trail)
+        val top = trail.startTop + 1.0
+        if (bottom >= Game.VISIBLE_HEIGHT || top <= 0.0) continue
+        val visTop = minOf(top, Game.VISIBLE_HEIGHT.toDouble())
+        val visBottom = maxOf(bottom, 0.0)
+        if (visTop <= visBottom) continue
+        val heightCells = (visTop - visBottom).toFloat()
+        val topLeft = pos(trail.x.toFloat(), (visTop - 1.0).toFloat())
+        val startY = topLeft.y
+        val endY = topLeft.y + heightCells * cell
+        val brush = Brush.verticalGradient(
+            colors = listOf(
+                color.copy(alpha = 0.06f * fade),
+                color.copy(alpha = fade),
+            ),
+            startY = startY,
+            endY = endY,
+        )
+        drawRect(brush, topLeft + Offset(1f, 1f), Size(cell - 2f, (heightCells * cell - 2f).coerceAtLeast(0f)))
+    }
 }
 
 /** Game-over sections that have started falling, drawn in full-screen coordinates so they can leave the field. */

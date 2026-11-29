@@ -276,6 +276,7 @@ class GameOverTest {
         for (x in 3..6) for (y in 18..21) g.board[y][x] = PieceType.Z
         g.debugSetCurrent(ActivePiece(PieceType.O, Rotation.SPAWN, 0, 5))
         g.hardDrop()
+        g.flushHardDropSlide()
         assertEquals(GameState.OVER, g.state)
         assertEquals("block out", g.gameOverReason)
         val effect = g.gameOverEffect
