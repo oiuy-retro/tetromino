@@ -1,0 +1,109 @@
+package com.oiuy.tetromino.ui.background
+
+import com.oiuy.tetromino.game.GameEvent
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.abs
+import kotlin.random.Random
+
+class BackgroundSceneTest {
+    @Test fun moreLinesGiveABiggerTurn() {
+        assertEquals(0.0, RotationImpulse.totalDegrees(0), 0.0)
+        for (n in 1..3) assertTrue("n=$n", RotationImpulse.totalDegrees(n + 1) > RotationImpulse.totalDegrees(n))
+        assertEquals(180.0, RotationImpulse.totalDegrees(4), 0.0)
+        assertEquals(180.0, RotationImpulse.totalDegrees(9), 0.0)
+    }
+
+    @Test fun directionSetsTheSignAndVariationStaysWithin20Percent() {
+        assertTrue(RotationImpulse.initialVelocity(2, clockwise = true, variation = 0.5) > 0)
+        assertTrue(RotationImpulse.initialVelocity(2, clockwise = false, variation = 0.5) < 0)
+        val lo = RotationImpulse.initialVelocity(1, true, 0.0) / RotationImpulse.DECAY
+        val hi = RotationImpulse.initialVelocity(1, true, 1.0) / RotationImpulse.DECAY
+        assertEquals(50.0 * 0.8, lo, 1e-9)
+        assertEquals(50.0 * 1.2, hi, 1e-9)
+    }
+
+    @Test fun theSpinEasesOutAndTurnsTheTotalWhateverTheFrameRate() {
+        val v0 = RotationImpulse.initialVelocity(4, true, 0.5)
+        for (dt in listOf(1.0 / 120, 1.0 / 60, 1.0 / 30, 0.1)) {
+            var v = v0; var turned = 0.0; var t = 0.0
+            var firstHalf = 0.0
+            while (t < 5.0) {
+                turned += RotationImpulse.turned(v, dt); v = RotationImpulse.decayed(v, dt); t += dt
+                if (t <= 0.5 + 1e-9) firstHalf = turned
+            }
+            assertEquals("dt=$dt", 180.0, turned, 0.5)
+            assertTrue("ease-out: most of the turn happens early (dt=$dt)", firstHalf > 0.7 * 180.0)
+        }
+    }
+
+    @Test fun waveLastsAboutASecondAndSweepsBottomToTop() {
+        for (n in 1..4) {
+            val d = WaveTiming.duration(n)
+            assertTrue("n=$n d=$d", d in 0.8..1.2)
+            val h = 2000f
+            assertTrue("starts below the screen", WaveTiming.bandCenterY(0.0, d, h) > h)
+            assertTrue("ends above the screen", WaveTiming.bandCenterY(d, d, h) < 0f)
+            var prev = Float.MAX_VALUE
+            for (k in 0..20) {
+                val y = WaveTiming.bandCenterY(d * k / 20, d, h)
+                assertTrue("moves up monotonically", y <= prev)
+                prev = y
+            }
+            assertEquals(0f, WaveTiming.alpha(0.0, d), 1e-6f)
+            assertEquals(1f, WaveTiming.alpha(d * 0.5, d), 1e-6f)
+            assertEquals(0f, WaveTiming.alpha(d, d), 1e-6f)
+            assertTrue(WaveTiming.intensity(n) in 0.85f..1f)
+        }
+        assertTrue(WaveTiming.duration(4) > WaveTiming.duration(1))
+    }
+
+    @Test fun aLineClearSpinsEveryShapeInRandomDirectionsAndStartsAWave() {
+        val s = BackgroundScene(Random(7), count = 12)
+        s.onEvent(GameEvent.LinesCleared(3))
+        assertEquals(1, s.activeWaves)
+        assertTrue("every shape spins", (0 until s.count).all { s.spin[it] != 0.0 })
+        assertTrue("some clockwise", (0 until s.count).any { s.spin[it] > 0 })
+        assertTrue("some counter-clockwise", (0 until s.count).any { s.spin[it] < 0 })
+        val before = s.rotation.copyOf()
+        repeat(300) { s.advance(1.0 / 60) }
+        assertEquals("wave is over after ~1 s", 0, s.activeWaves)
+        assertTrue("spin has died down", (0 until s.count).all { abs(s.spin[it]) < 1.0 })
+        for (i in 0 until s.count) {
+            var d = abs(s.rotation[i] - before[i]) % 360.0
+            if (d > 180.0) d = 360.0 - d
+            assertTrue("shape $i turned ($d)", d > 1.0)
+        }
+    }
+
+    @Test fun notAdvancingFreezesEverything() {
+        val s = BackgroundScene(Random(3), count = 10)
+        s.onEvent(GameEvent.LinesCleared(1))
+        s.advance(0.2)
+        val t = s.time; val rot = s.rotation.copyOf(); val e = s.waveElapsed.copyOf()
+        val scale = s.pulseScale(0)
+        s.advance(0.0) // paused frames pass 0 or are skipped
+        assertEquals(t, s.time, 0.0)
+        assertArrayEquals(rot, s.rotation, 0.0)
+        assertArrayEquals(e, s.waveElapsed, 0.0)
+        assertEquals(scale, s.pulseScale(0), 0f)
+        assertEquals(1, s.activeWaves)
+    }
+
+    @Test fun shapesPulseAroundTheirSizeAndAreDimDepthSorted() {
+        val s = BackgroundScene(Random(11))
+        assertTrue(s.count in BackgroundScene.MIN_SHAPES..BackgroundScene.MAX_SHAPES)
+        for (i in 1 until s.count) assertTrue("far to near", s.depth[i] >= s.depth[i - 1])
+        var min = Float.MAX_VALUE; var max = 0f
+        repeat(600) { s.advance(1.0 / 30); min = minOf(min, s.pulseScale(0)); max = maxOf(max, s.pulseScale(0)) }
+        assertTrue("grows ($max)", max > 1.05f)
+        assertTrue("shrinks ($min)", min < 0.95f)
+        assertTrue(min > 0.7f && max < 1.3f)
+    }
+
+    @Test fun manyQuickClearsReuseAFixedNumberOfWaves() {
+        val s = BackgroundScene(Random(5), count = 9)
+        repeat(10) { s.onEvent(GameEvent.LinesCleared(2)); s.advance(0.05) }
+        assertEquals(BackgroundScene.MAX_WAVES, s.activeWaves)
+    }
+}
