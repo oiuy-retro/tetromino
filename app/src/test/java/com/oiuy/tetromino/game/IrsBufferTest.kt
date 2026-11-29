@@ -55,6 +55,7 @@ class IrsBufferTest {
         g.debugSetCurrent(ActivePiece(PieceType.T, Rotation.SPAWN, 3, 10))
         assertTrue(g.rotateCw())
         g.hardDrop()
+        g.flushHardDropSlide()
         assertEquals(Rotation.SPAWN, g.current!!.rotation)
     }
 
@@ -62,17 +63,11 @@ class IrsBufferTest {
         val g = newGame(1, 1); g.clearBoard()
         g.debugSetCurrent(ActivePiece(PieceType.O, Rotation.SPAWN, 4, 5))
         g.hardDrop()
-        // If the next piece already spawned (no ARE), a rotate applies to it directly.
-        // The buffer path is: rotate while no piece is active, then spawn.
-        if (g.current != null) {
-            val before = g.current!!.rotation
-            assertTrue(g.rotateCw())
-            assertNotEquals(before, g.current!!.rotation)
-        } else {
-            assertFalse(g.rotateCw())
-            g.tick(0.0)
-            assertEquals(Rotation.RIGHT, g.current!!.rotation)
-        }
+        // During the hard-drop slide no piece is active, so a rotate is buffered until spawn.
+        assertNull(g.current)
+        assertFalse(g.rotateCw())
+        g.flushHardDropSlide()
+        assertEquals(Rotation.RIGHT, g.current!!.rotation)
     }
 
     @Test fun holdSwapAlsoAppliesABufferedRotate() {

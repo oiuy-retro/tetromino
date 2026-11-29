@@ -14,8 +14,8 @@ This is a fan project. It is not affiliated with, endorsed by, or associated wit
 - Lock delay of 0.5 seconds. Moving or rotating resets the delay, up to 15 times. The reset count starts over when the piece reaches a new lowest row.
 - Gravity per level uses the Guideline formula `(0.8 - (level - 1) * 0.007)^(level - 1)` seconds per row, capped at level 20. Level goes up every 10 lines. The Options screen also lets you choose a starting level from 1 to 15.
 - Scoring (using the level before the clear): single 100, double 300, triple 500, Tetris 800, each multiplied by level. T-spins and mini T-spins use the 3-corner rule; a T-spin that needed the last wall-kick test counts as a full T-spin. Back-to-back difficult clears award 1.5 times the action score. Combos add 50 x combo count x level. Perfect clears add the usual Guideline bonus (including 3200 for a back-to-back Tetris perfect clear). Soft drop awards 1 point per row; hard drop awards 2.
-- Game over on block out (a new piece overlaps the stack at spawn) and lock out (a piece locks entirely above the visible field).
-- The game pauses when the app goes to the background.
+- Game over on block out (a new piece overlaps the stack at spawn) and lock out (a piece locks entirely above the visible field). When that happens, the floor of the playfield drops out and the stack falls away in same-colour connected sections, one at a time from left to right. A tap skips the animation; the Game Over screen fades in when it finishes.
+- The game pauses when the app goes to the background. If a game-over collapse is still playing, leaving or returning to the app finishes it and shows the Game Over screen (Restart and Menu), even if the animation clock does not start again.
 - When lines clear, those blocks fly toward the player (they grow, fade, and drift outward) from left to right. The remaining stack eases down into place during the last part of the animation. A single takes 0.35 seconds and a Tetris takes 0.50 seconds; the next piece appears when the animation finishes. A rotate or hold typed during that wait is applied to the new piece.
 
 ## Controls and gestures
@@ -23,7 +23,7 @@ This is a fan project. It is not affiliated with, endorsed by, or associated wit
 - Tap: rotate. The Options screen chooses clockwise or counterclockwise. That setting is saved on the device.
 - Drag left or right: move the piece one column for about every 0.9 cell-widths of finger travel. The piece follows the finger back and forth.
 - Slow drag down: soft drop. The piece falls at 20 times gravity while the finger stays down, for 1 point per row. It does not lock the moment it lands; the normal lock delay still applies. Lifting the finger stops it. Once it has started, a small upward movement of about a quarter of a cell also stops it. After the piece has landed, a sideways move of about half a cell with the same finger switches to sliding so you can still tuck or rotate it during the lock delay. You can also lift and swipe or tap as usual.
-- Fast flick down: hard drop, decided when the finger lifts. It needs a flick faster than about 1000 dp per second that travels at least three quarters of a cell. A long but slow drag is a soft drop, never a hard drop.
+- Fast flick down: hard drop, decided when the finger lifts. It needs a flick faster than about 1000 dp per second that travels at least three quarters of a cell. A long but slow drag is a soft drop, never a hard drop. The piece slides to the ground in 40 to 70 milliseconds, leaving a trail that fades as the next piece appears.
 - Swipe up: hold (store the current piece, or swap it with the held piece). A swipe that never soft-dropped still holds if it travels at least two cells, or is a fast flick (at least about 1000 dp per second) of at least one cell. After a soft drop, only a deliberate fast flick up holds; a slow move up never does.
 - Pause button: top-right corner. The Pause screen offers Resume, Restart, and Quit to menu.
 - A second finger can tap to rotate while the first is sliding or soft dropping. That second touch does not move or drop the piece.
@@ -53,7 +53,7 @@ Then:
     ./gradlew :app:testDebugUnitTest
     ./gradlew :app:assembleDebug
 
-The unit tests cover the bag randomizer, SRS kicks, line clears, and scoring, including T-spin detection. A debug APK is written under `app/build/outputs/apk/debug/` (that directory is gitignored).
+The unit tests cover the bag randomizer, SRS kicks, line clears, scoring (including T-spin detection), and the game-over collapse. A debug APK is written under `app/build/outputs/apk/debug/` (that directory is gitignored).
 
 ### Signed release builds
 

@@ -15,3 +15,10 @@ fun Game.clearBoard() { for (y in 0 until Game.HEIGHT) for (x in 0 until Game.WI
 
 /** Vertical I (state R, column 2 of its box) whose cells sit at column [col], high up. */
 fun verticalI(col: Int, top: Int = 18) = ActivePiece(PieceType.I, Rotation.RIGHT, col - 2, top + 1)
+
+/** Advance just past an in-progress hard-drop slide, if any, so spawn or line-clear can start. */
+fun Game.flushHardDropSlide() {
+    val e = hardDropEffect ?: return
+    if (e.slideFinished) return
+    tick(e.duration - e.elapsed + 1e-9)
+}

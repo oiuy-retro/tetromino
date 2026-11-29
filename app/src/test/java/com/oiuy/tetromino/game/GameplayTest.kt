@@ -38,6 +38,7 @@ class GameplayTest {
         assertEquals(next, g.current!!.type)
         assertFalse(g.hold()) // only once per piece
         g.hardDrop()
+        g.flushHardDropSlide()
         val third = g.current!!.type
         assertTrue(g.hold())
         assertEquals(first, g.current!!.type) // swapped out of hold
@@ -99,6 +100,7 @@ class GameplayTest {
         for (x in 3..6) for (y in 18..21) g.set(x, y) // spawn area occupied
         g.debugSetCurrent(ActivePiece(PieceType.O, Rotation.SPAWN, 0, 5))
         g.hardDrop() // locks fine at the bottom; the next spawn overlaps
+        g.flushHardDropSlide()
 
         assertEquals(GameState.OVER, g.state)
         assertEquals("block out", g.gameOverReason)

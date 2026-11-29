@@ -106,6 +106,24 @@ class Game(
     /** Presentation-only animation; null when no line-clear animation is playing. */
     var lineClearEffect: LineClearEffect? = null
         private set
+    /** Presentation-only game-over collapse; set when the game ends, even on an empty stack. */
+    var gameOverEffect: GameOverEffect? = null
+        private set
+    /** Presentation-only hard-drop slide and trail; null when none is playing. */
+    var hardDropEffect: HardDropEffect? = null
+        private set
+    /** Line-clear effect waiting until the hard-drop slide finishes. */
+    private var pendingLineClear: LineClearEffect? = null
+    /** Board snapshot from before the hard drop was written, used while the piece is still sliding. */
+    private var hardDropBoard: Array<Array<PieceType?>>? = null
+
+    /** True while the hard-dropped piece is still visually travelling to its landing. */
+    val isHardDropSliding: Boolean
+        get() = hardDropEffect?.slideFinished == false
+
+    /** True while the game-over collapse is still playing (not finished or skipped). */
+    val isGameOverAnimating: Boolean
+        get() = state == GameState.OVER && gameOverEffect?.finished == false
 
     val isAwaitingSpawn: Boolean get() = pendingSpawn != null
 
@@ -113,7 +131,8 @@ class Game(
      * Board to draw: during a line-clear animation this is the uncollapsed stack (cleared rows
      * already empty, the stack above still in place). Otherwise it is the live board.
      */
-    fun displayBoard(): Array<Array<PieceType?>> = lineClearEffect?.frozenBoard ?: board
+    fun displayBoard(): Array<Array<PieceType?>> =
+        lineClearEffect?.frozenBoard ?: hardDropBoard ?: board
 
     init {
         spawn(bag.next())
@@ -307,11 +326,13 @@ class Game(
 
     /** Drop to the ghost position and lock immediately (2 points per row). */
     fun hardDrop() {
-        if (state != GameState.PLAYING) return
+        if (state != GameState.PLAYING || current == null || pendingSpawn != null) return
+        val start = current!!
         var rows = 0
         while (stepDown()) rows++
         score += 2L * rows
-        lock()
+        val slide = if (rows > 0) HardDropTiming.create(start, rows) else null
+        lock(slide)
     }
 
     private fun stepDown(): Boolean {
@@ -330,13 +351,108 @@ class Game(
 
     // ---------------------------------------------------------------- time
 
-    fun pause() { if (state == GameState.PLAYING) { state = GameState.PAUSED; softDropping = false } }
-    fun resume() { if (state == GameState.PAUSED) state = GameState.PLAYING }
+    /**
+     * Pause a playing game. Auto-pause when the app goes to the background uses this too.
+     * If the game is already over, the collapse is skipped so the Game Over screen is
+     * usable at once. The state stays [GameState.OVER]; auto-pause never applies after
+     * the game has ended.
+     */
+    fun pause() {
+        if (state == GameState.PLAYING) {
+            state = GameState.PAUSED
+            softDropping = false
+        } else if (state == GameState.OVER) {
+            skipGameOverAnimation()
+        }
+    }
+
+    fun resume() {
+        if (state == GameState.PAUSED) state = GameState.PLAYING
+    }
+
+    /** Jump the game-over collapse to the end so the Game Over screen is usable at once. */
+    fun skipGameOverAnimation() {
+        gameOverEffect?.skip()
+    }
+
+    /**
+     * The Restart/Menu overlay is derived from state, not from a one-shot UI event:
+     * the game is over and the collapse has finished or been skipped.
+     */
+    val showGameOverMenu: Boolean
+        get() = state == GameState.OVER && (gameOverEffect == null || gameOverEffect!!.finished)
+
+    /**
+     * The app is leaving the foreground (ON_PAUSE or ON_STOP).
+     * A playing game pauses; an ended game skips the collapse so the Game Over
+     * menu does not depend on the frame loop resuming.
+     */
+    fun onLeaveForeground() {
+        when (state) {
+            GameState.PLAYING -> pause()
+            GameState.OVER -> skipGameOverAnimation()
+            GameState.PAUSED -> {}
+        }
+    }
+
+    /**
+     * The app has come back (ON_RESUME). A paused game stays paused (the Pause
+     * screen handles Resume). If a game-over collapse is still running — for
+     * example because ON_PAUSE was missed or the skip was not composed — finish
+     * it now so the menu is visible even if the frame clock does not restart.
+     */
+    fun onEnterForeground() {
+        if (state == GameState.OVER) skipGameOverAnimation()
+    }
 
     /** Advance the game by [seconds] of real time: entry delay, gravity, and lock delay. */
     fun tick(seconds: Double) {
+        if (state == GameState.OVER) {
+            gameOverEffect?.let { it.elapsed += seconds }
+            return
+        }
         if (state != GameState.PLAYING) return
         gameTime += seconds
+        val leftover = advanceHardDrop(seconds)
+        if (isHardDropSliding) return
+        tickAfterHardDropSlide(leftover ?: seconds)
+    }
+
+    /**
+     * Advance the hard-drop slide and trail. If the slide just finished, starts the
+     * line-clear animation or the next spawn and returns leftover time from this tick
+     * to apply to that next phase. Otherwise returns null (the caller should return)
+     * or [seconds] when no slide was in progress.
+     */
+    private fun advanceHardDrop(seconds: Double): Double? {
+        val drop = hardDropEffect ?: return seconds
+        if (!drop.slideFinished) {
+            drop.elapsed += seconds
+            if (!drop.slideFinished) return null
+            val leftover = (drop.elapsed - drop.duration).coerceAtLeast(0.0)
+            onHardDropSlideFinished()
+            if (drop.trailFinished) hardDropEffect = null
+            return leftover
+        }
+        drop.elapsed += seconds
+        if (drop.trailFinished) hardDropEffect = null
+        return seconds
+    }
+
+    private fun onHardDropSlideFinished() {
+        hardDropBoard = null
+        val held = pendingLineClear
+        if (held != null) {
+            pendingLineClear = null
+            lineClearEffect = held
+            entryDelayRemaining = held.duration
+        } else if (pendingSpawn != null) {
+            finishEntryDelay()
+        }
+    }
+
+    private fun tickAfterHardDropSlide(seconds: Double) {
+        if (seconds < 0.0) return
         if (pendingSpawn != null) {
             entryDelayRemaining -= seconds
             lineClearEffect?.let { it.elapsed += seconds }
@@ -386,18 +502,14 @@ class Game(
         return if (frontFilled || lastKickIndex == 4) TSpin.FULL else TSpin.MINI
     }
 
-    private fun lock() {
+    private fun lock(slide: HardDropEffect? = null) {
         val cur = current ?: return
         val tSpin = detectTSpin()
+        val snapshot = if (slide != null) Array(HEIGHT) { y -> board[y].copyOf() } else null
         for (c in cur.cells()) board[c.y][c.x] = cur.type
         piecesPlaced++
         current = null
         softDropping = false
-        // Lock out: the whole piece locked above the visible playfield.
-        if (cur.cells().all { it.y >= VISIBLE_HEIGHT }) {
-            endGame("lock out")
-            return
-        }
         // Lock out: the whole piece locked above the visible playfield.
         if (cur.cells().all { it.y >= VISIBLE_HEIGHT }) {
             endGame("lock out")
@@ -418,12 +530,24 @@ class Game(
             canHold = true
             pendingSpawn = bag.next()
             val effect = LineClearTiming.create(falling, frozen, cleared)
-            lineClearEffect = effect
-            entryDelayRemaining = effect.duration
+            if (slide != null) {
+                hardDropEffect = slide
+                hardDropBoard = snapshot
+                pendingLineClear = effect
+            } else {
+                lineClearEffect = effect
+                entryDelayRemaining = effect.duration
+            }
         } else {
             applyScore(0, tSpin)
             canHold = true
-            spawn(bag.next())
+            if (slide != null) {
+                hardDropEffect = slide
+                hardDropBoard = snapshot
+                pendingSpawn = bag.next()
+            } else {
+                spawn(bag.next())
+            }
         }
     }
 
@@ -485,6 +609,16 @@ class Game(
     private fun endGame(reason: String) {
         state = GameState.OVER
         gameOverReason = reason
+        softDropping = false
+        clearHardDropPresentation()
+        val extra = current?.cells()?.map { it to current!!.type } ?: emptyList()
+        gameOverEffect = GameOverCollapse.create(board, extra)
+    }
+
+    private fun clearHardDropPresentation() {
+        hardDropEffect = null
+        hardDropBoard = null
+        pendingLineClear = null
     }
 
     // ---------------------------------------------------------------- test helpers
@@ -501,9 +635,12 @@ class Game(
         bufferedHold = false
         lineClearEffect = null
         entryDelayRemaining = 0.0
+        clearHardDropPresentation()
     }
     /** Tests only: drop the active piece without spawning the next, so IRS can be queued. */
     internal fun debugDespawn() { current = null; softDropping = false; cancelEntryDelay() }
     /** Tests only: spawn [type] through the real spawn path (applies a fresh IRS buffer). */
     internal fun debugSpawn(type: PieceType) { spawn(type) }
+    /** Tests only: end the game as [reason] without changing the board. */
+    internal fun debugEndGame(reason: String = "block out") { endGame(reason) }
 }

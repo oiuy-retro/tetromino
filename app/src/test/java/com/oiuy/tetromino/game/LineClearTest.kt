@@ -18,6 +18,7 @@ class LineClearTest {
             g.debugSetCurrent(verticalI(9))
         }
         g.hardDrop()
+        g.flushHardDropSlide()
         return g
     }
 
@@ -87,6 +88,7 @@ class LineClearTest {
         g.set(0, 2)
         g.debugSetCurrent(verticalI(9)) // I in rows 0..3 at x=9, completes row 0
         g.hardDrop()
+        g.flushHardDropSlide()
         assertEquals(1, g.lines)
         assertEquals(PieceType.Z, g.board[0][0]) // leftover of old row 1, already dropped
         assertNull(g.board[0][8])
@@ -166,13 +168,18 @@ class LineClearTest {
         val remaining = g.entryDelayRemaining
         val elapsed = g.lineClearEffect!!.elapsed
         g.pause()
+        assertEquals(GameState.PAUSED, g.state)
         g.tick(1.0)
         assertEquals(remaining, g.entryDelayRemaining, 1e-9)
         assertEquals(elapsed, g.lineClearEffect!!.elapsed, 1e-9)
-        assertNull(g.current)
+        assertNull("line-clear is not skipped on pause / background", g.current)
+        assertTrue(g.isAwaitingSpawn)
+        assertNotNull(g.lineClearEffect)
         g.resume()
+        assertEquals(GameState.PLAYING, g.state)
         g.tick(remaining + 0.01)
         assertNotNull(g.current)
+        assertFalse(g.isAwaitingSpawn)
     }
 
     @Test fun gravityAndLockDoNotTickDuringTheEntryDelay() {
@@ -199,6 +206,7 @@ class LineClearTest {
         g.debugSetCurrent(verticalI(9))
         val incoming = g.nextQueue(1)[0]
         g.hardDrop()
+        g.flushHardDropSlide()
         assertTrue(g.isAwaitingSpawn)
         assertTrue(g.hold())
         g.tick(Game.entryDelaySeconds(1) + 0.01)
@@ -209,10 +217,12 @@ class LineClearTest {
 
     @Test fun aLockWithNoClearSpawnsImmediately() {
         val g = newGame(1, 1); g.clearBoard()
-        g.debugSetCurrent(ActivePiece(PieceType.O, Rotation.SPAWN, 4, 5))
-        g.hardDrop()
+        // Already on the ground: a gravity lock, not a hard-drop slide.
+        g.debugSetCurrent(ActivePiece(PieceType.O, Rotation.SPAWN, 4, 1))
+        g.tick(Game.LOCK_DELAY + 0.01)
         assertNotNull(g.current)
         assertFalse(g.isAwaitingSpawn)
         assertEquals(0.0, g.entryDelayRemaining, 0.0)
+        assertNull(g.hardDropEffect)
     }
 }

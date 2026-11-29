@@ -43,6 +43,7 @@ class BagTest {
         val q = g.nextQueue(5)
         assertEquals(5, q.size)
         g.hardDrop()
+        g.flushHardDropSlide()
         assertEquals(q[0], g.current!!.type)
         assertEquals(q.drop(1), g.nextQueue(4))
     }

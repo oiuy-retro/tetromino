@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -41,9 +42,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.graphics.Brush
 import com.oiuy.tetromino.game.ClearResult
 import com.oiuy.tetromino.game.Game
+import com.oiuy.tetromino.game.GameOverEffect
 import com.oiuy.tetromino.game.GameState
+import com.oiuy.tetromino.game.HardDropEffect
 import com.oiuy.tetromino.game.LineClearEffect
 import com.oiuy.tetromino.game.PieceType
 import com.oiuy.tetromino.game.TSpin
@@ -66,8 +70,11 @@ fun GameScreen(
     val game = remember(gameId) { Game(startLevel = startLevel) }
     var frame by remember { mutableLongStateOf(0L) }
     var best by remember(highScore) { mutableLongStateOf(highScore) }
+    // Bumped on ON_RESUME so withFrameNanos is restarted if the previous clock hung.
+    var frameClock by remember { mutableIntStateOf(0) }
+    var inForeground by remember { mutableStateOf(true) }
 
-    LaunchedEffect(game) {
+    LaunchedEffect(game, frameClock) {
         var last = -1L
         var savedOver = false
         while (isActive) {
@@ -86,7 +93,20 @@ fun GameScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, game) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) { game.pause(); frame++ }
+            when (event) {
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    inForeground = false
+                    game.onLeaveForeground()
+                    frame++
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    game.onEnterForeground()
+                    inForeground = true
+                    frameClock++
+                    frame++
+                }
+                else -> {}
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -111,6 +131,8 @@ fun GameScreen(
         onHardDrop = { game.hardDrop(); frame++ },
         onHold = { game.hold(); frame++ },
         isGrounded = { game.isGrounded() },
+        onSkipGameOver = { game.skipGameOverAnimation(); frame++ },
+        inForeground = inForeground,
     )
 }
 
@@ -143,6 +165,8 @@ private fun GameScaffold(
     onHardDrop: () -> Unit,
     onHold: () -> Unit,
     isGrounded: () -> Boolean,
+    onSkipGameOver: () -> Unit,
+    inForeground: Boolean = true,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -202,12 +226,13 @@ private fun GameScaffold(
                 )
             }
         }
-        // Drawn over the playfield, next/hold, and the score row so flying blocks can
-        // grow toward the player. The pause and game-over overlays sit above this.
+        // Line-clear blocks are drawn over the playfield and HUD so they can grow
+        // toward the player. Game-over falls are clipped to the playfield's top
+        // edge, with the bottom left open. Overlays sit above this canvas.
         Canvas(Modifier.fillMaxSize()) {
             frame
-            val effect = game.lineClearEffect ?: return@Canvas
-            drawFlyingBlocks(effect, Offset(layout.field.x, fieldOriginY), layout.cell)
+            game.lineClearEffect?.let { drawFlyingBlocks(it, Offset(layout.field.x, fieldOriginY), layout.cell) }
+            game.gameOverEffect?.let { drawFallingGameOver(it, Offset(layout.field.x, fieldOriginY), layout.cell) }
         }
         when (game.state) {
             GameState.PAUSED -> Overlay {
@@ -219,18 +244,19 @@ private fun GameScaffold(
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(onClick = onExit) { Text("Quit to menu") }
             }
-            GameState.OVER -> Overlay {
-                Text("Game Over", fontSize = titleSp, color = Color.White, fontWeight = FontWeight.Bold)
-                Text("(${game.gameOverReason})", color = Color.Gray)
-                Spacer(Modifier.height(12.dp))
-                Text("Score ${game.score}", color = Color.White, fontSize = clearSp)
-                Text("Lines ${game.lines}  •  Level ${game.level}", color = Color.LightGray)
-                Text("High score $highScore", color = Color.LightGray)
-                Spacer(Modifier.height(24.dp))
-                Button(onClick = onRestart) { Text("Restart") }
-                Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = onExit) { Text("Menu") }
-            }
+            GameState.OVER -> GameOverLayer(
+                game = game,
+                frame = frame,
+                // Menu visibility is state: over + (collapse done/skipped), or the
+                // frame loop is not running because the app left the foreground.
+                showMenu = game.showGameOverMenu || !inForeground,
+                highScore = highScore,
+                titleSp = titleSp,
+                clearSp = clearSp,
+                onRestart = onRestart,
+                onExit = onExit,
+                onSkip = onSkipGameOver,
+            )
             else -> {}
         }
     }
@@ -325,7 +351,12 @@ private fun PlayArea(
         }
         Label("HOLD", layout.holdLabel, labelSp)
         PieceCircle(game.hold, layout.holdCircle, frame, dim = !game.canHold)
-        Canvas(Modifier.pxBounds(layout.field).border(1.dp, Color(0xFF606070))) {
+        val openFloor = game.gameOverEffect != null
+        Canvas(
+            Modifier.pxBounds(layout.field).then(
+                if (openFloor) Modifier else Modifier.border(1.dp, Color(0xFF606070)),
+            ),
+        ) {
             frame
             drawBoard(game)
         }
@@ -413,6 +444,57 @@ private fun Overlay(content: @Composable ColumnScope.() -> Unit) {
     )
 }
 
+@Composable
+private fun GameOverLayer(
+    game: Game,
+    frame: Long,
+    showMenu: Boolean,
+    highScore: Long,
+    titleSp: TextUnit,
+    clearSp: TextUnit,
+    onRestart: () -> Unit,
+    onExit: () -> Unit,
+    onSkip: () -> Unit,
+) {
+    frame
+    if (showMenu) {
+        Overlay {
+            Text("Game Over", fontSize = titleSp, color = Color.White, fontWeight = FontWeight.Bold)
+            Text("(${game.gameOverReason})", color = Color.Gray)
+            Spacer(Modifier.height(12.dp))
+            Text("Score ${game.score}", color = Color.White, fontSize = clearSp)
+            Text("Lines ${game.lines}  •  Level ${game.level}", color = Color.LightGray)
+            Text("High score $highScore", color = Color.LightGray)
+            Spacer(Modifier.height(24.dp))
+            Button(onClick = onRestart) { Text("Restart") }
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(onClick = onExit) { Text("Menu") }
+        }
+        return
+    }
+    val fade = game.gameOverEffect?.overlayAlpha() ?: 0f
+    Box(
+        Modifier.fillMaxSize().pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown().consume()
+                onSkip()
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (fade > 0.01f) {
+            Column(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0xCC / 255f * fade)),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text("Game Over", fontSize = titleSp, color = Color.White.copy(alpha = fade), fontWeight = FontWeight.Bold)
+                Text("(${game.gameOverReason})", color = Color.Gray.copy(alpha = fade))
+            }
+        }
+    }
+}
+
 private fun DrawScope.drawCell(topLeft: Offset, cell: Float, color: Color, ghost: Boolean = false) {
     if (ghost) {
         drawRect(color.copy(alpha = 0.25f), topLeft + Offset(1f, 1f), Size(cell - 2f, cell - 2f))
@@ -430,7 +512,43 @@ private fun DrawScope.drawBoard(game: Game) {
     for (y in 1 until Game.VISIBLE_HEIGHT) drawLine(Color(0xFF24242E), Offset(0f, y * cell), Offset(size.width, y * cell))
     fun pos(x: Float, y: Float) = Offset(x * cell, (Game.VISIBLE_HEIGHT - 1 - y) * cell)
     fun pos(x: Int, y: Int) = pos(x.toFloat(), y.toFloat())
+    if (game.gameOverEffect != null) {
+        // The floor has fallen out: keep the top and sides, leave the bottom open.
+        val border = Color(0xFF606070)
+        val sw = 2f
+        drawLine(border, Offset(0f, sw / 2f), Offset(size.width, sw / 2f), sw)
+        drawLine(border, Offset(sw / 2f, 0f), Offset(sw / 2f, size.height), sw)
+        drawLine(border, Offset(size.width - sw / 2f, 0f), Offset(size.width - sw / 2f, size.height), sw)
+    }
+    val over = game.gameOverEffect
+    if (over != null) {
+        for (drop in over.drops) {
+            if (over.hasStarted(drop)) continue
+            for (c in drop.section.cells) {
+                if (c.y < Game.VISIBLE_HEIGHT && c.y >= 0) {
+                    drawCell(pos(c.x, c.y), cell, drop.section.type.color())
+                }
+            }
+        }
+        return
+    }
+    val hard = game.hardDropEffect
+    val sliding = hard != null && !hard.slideFinished
     val effect = game.lineClearEffect
+    if (sliding) {
+        val shown = game.displayBoard()
+        for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
+            shown[y][x]?.let { drawCell(pos(x, y), cell, it.color()) }
+        }
+        drawHardDropTrail(hard!!, cell, ::pos)
+        for (c in hard.startCells) {
+            val y = hard.visualY(c.y)
+            if (y < Game.VISIBLE_HEIGHT && y + 1f > 0f) {
+                drawCell(pos(c.x.toFloat(), y.toFloat()), cell, hard.type.color())
+            }
+        }
+        return
+    }
     if (effect != null) {
         for (block in effect.settling) {
             val y = effect.visualY(block)
@@ -438,16 +556,73 @@ private fun DrawScope.drawBoard(game: Game) {
                 drawCell(pos(block.x.toFloat(), y.toFloat()), cell, block.type.color())
             }
         }
+        if (hard != null) drawHardDropTrail(hard, cell, ::pos)
         return
     }
+    val shown = game.displayBoard()
     for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
-        game.board[y][x]?.let { drawCell(pos(x, y), cell, it.color()) }
+        shown[y][x]?.let { drawCell(pos(x, y), cell, it.color()) }
     }
+    if (hard != null) drawHardDropTrail(hard, cell, ::pos)
     val cur = game.current ?: return
     if (game.state != GameState.OVER) {
         game.ghost()?.let { g -> for (c in g.cells()) if (c.y < Game.VISIBLE_HEIGHT) drawCell(pos(c.x, c.y), cell, cur.type.color(), ghost = true) }
     }
     for (c in cur.cells()) if (c.y < Game.VISIBLE_HEIGHT) drawCell(pos(c.x, c.y), cell, cur.type.color())
+}
+
+/** Faint vertical smear of a hard-dropped piece, clipped to the visible field. */
+private fun DrawScope.drawHardDropTrail(
+    effect: HardDropEffect,
+    cell: Float,
+    pos: (Float, Float) -> Offset,
+) {
+    val fade = effect.trailAlpha()
+    if (fade <= 0.01f) return
+    val color = effect.type.color()
+    for (trail in effect.trails) {
+        val bottom = effect.trailBottom(trail)
+        val top = trail.startTop + 1.0
+        if (bottom >= Game.VISIBLE_HEIGHT || top <= 0.0) continue
+        val visTop = minOf(top, Game.VISIBLE_HEIGHT.toDouble())
+        val visBottom = maxOf(bottom, 0.0)
+        if (visTop <= visBottom) continue
+        val heightCells = (visTop - visBottom).toFloat()
+        val topLeft = pos(trail.x.toFloat(), (visTop - 1.0).toFloat())
+        val startY = topLeft.y
+        val endY = topLeft.y + heightCells * cell
+        val brush = Brush.verticalGradient(
+            colors = listOf(
+                color.copy(alpha = 0.06f * fade),
+                color.copy(alpha = fade),
+            ),
+            startY = startY,
+            endY = endY,
+        )
+        drawRect(brush, topLeft + Offset(1f, 1f), Size(cell - 2f, (heightCells * cell - 2f).coerceAtLeast(0f)))
+    }
+}
+
+/** Game-over sections that have started falling, drawn in full-screen coordinates so they can leave the field. */
+private fun DrawScope.drawFallingGameOver(effect: GameOverEffect, fieldOrigin: Offset, cell: Float) {
+    val clip = GameOverDraw.fallClip(fieldOrigin.x, fieldOrigin.y, cell, size.height)
+    clipRect(clip.x, clip.y, clip.right, clip.bottom) {
+        for (drop in effect.drops) {
+            if (!effect.hasStarted(drop)) continue
+            val color = drop.section.type.color()
+            for (c in drop.section.cells) {
+                val y = effect.visualY(c, drop).toFloat()
+                val topLeft = Offset(
+                    fieldOrigin.x + c.x * cell,
+                    GameOverDraw.cellTopY(fieldOrigin.y, cell, y),
+                )
+                // Fully above the playfield (still in the hidden buffer) or off the canvas.
+                if (topLeft.y + cell <= clip.y || topLeft.y > size.height) continue
+                if (topLeft.x + cell < clip.x || topLeft.x > clip.right) continue
+                drawCell(topLeft, cell, color)
+            }
+        }
+    }
 }
 
 /** Flying line-clear blocks, drawn in full-screen coordinates so they can pass over the other UI. */
@@ -616,6 +791,7 @@ private fun GameLayoutPreview() {
             onHardDrop = {},
             onHold = {},
             isGrounded = { false },
+            onSkipGameOver = {},
         )
     }
 }
