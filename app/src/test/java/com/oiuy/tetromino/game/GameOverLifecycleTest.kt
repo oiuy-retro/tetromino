@@ -33,15 +33,39 @@ class GameOverLifecycleTest {
         assertTrue(g.showGameOverMenu)
     }
 
-    @Test fun returningWithoutAPriorLeaveAlsoShowsTheMenu() {
-        // Simulates ON_PAUSE being missed and only ON_RESUME arriving, or the
-        // skip having been composed too late while the frame clock was stopped.
+    @Test fun aNormalPlayGameOverKeepsTheCollapseRunningUntilItFinishes() {
         val g = midCollapse()
+        val duration = g.gameOverEffect!!.duration
+        val elapsed = g.gameOverEffect!!.elapsed
+        assertTrue(elapsed < duration)
+        assertFalse(g.showGameOverMenu)
+        // Time passes in the game with no lifecycle events: the collapse must
+        // keep running and the menu must stay hidden.
         g.onEnterForeground()
-        assertEquals(GameState.OVER, g.state)
+        assertFalse("a resume without a prior leave must not skip", g.showGameOverMenu)
+        assertTrue(g.isGameOverAnimating)
+        g.tick(0.10)
+        assertEquals(elapsed + 0.10, g.gameOverEffect!!.elapsed, 1e-9)
+        assertFalse(g.showGameOverMenu)
+        g.tick(duration)
         assertTrue(g.gameOverEffect!!.finished)
         assertTrue(g.showGameOverMenu)
         assertFalse(g.isGameOverAnimating)
+    }
+
+    @Test fun enteringForegroundWithoutAPriorLeaveDoesNotSkipTheCollapse() {
+        // This is the v0.3.0 regression: a LifecycleEventObserver replays
+        // ON_RESUME when it is added, which used to call onEnterForeground()
+        // and skip a collapse that had just started in normal play.
+        val g = midCollapse()
+        val elapsed = g.gameOverEffect!!.elapsed
+        g.onEnterForeground()
+        assertEquals(GameState.OVER, g.state)
+        assertFalse(g.gameOverEffect!!.finished)
+        assertFalse(g.showGameOverMenu)
+        assertTrue(g.isGameOverAnimating)
+        assertEquals(elapsed, g.gameOverEffect!!.elapsed, 0.0)
+        assertFalse(g.leftForegroundDuringGameOver)
     }
 
     @Test fun onceEverySectionHasStartedThePlayfieldIsEmptyButTheMenuStillWaitsUntilSkip() {

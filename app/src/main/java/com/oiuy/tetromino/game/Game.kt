@@ -383,26 +383,42 @@ class Game(
         get() = state == GameState.OVER && (gameOverEffect == null || gameOverEffect!!.finished)
 
     /**
+     * Set when a genuine ON_PAUSE or ON_STOP arrives while the game is over
+     * and the collapse is still running. A later ON_RESUME then skips only if
+     * this is set, so a replayed ON_RESUME from re-adding a lifecycle observer
+     * does not cancel a normal-play collapse.
+     */
+    var leftForegroundDuringGameOver: Boolean = false
+        private set
+
+    /**
      * The app is leaving the foreground (ON_PAUSE or ON_STOP).
-     * A playing game pauses; an ended game skips the collapse so the Game Over
-     * menu does not depend on the frame loop resuming.
+     * A playing game pauses. An ended game with a collapse still running is
+     * skipped so the Game Over menu does not depend on the frame loop resuming.
      */
     fun onLeaveForeground() {
         when (state) {
             GameState.PLAYING -> pause()
-            GameState.OVER -> skipGameOverAnimation()
+            GameState.OVER -> {
+                if (gameOverEffect != null && !gameOverEffect!!.finished) {
+                    leftForegroundDuringGameOver = true
+                    skipGameOverAnimation()
+                }
+            }
             GameState.PAUSED -> {}
         }
     }
 
     /**
      * The app has come back (ON_RESUME). A paused game stays paused (the Pause
-     * screen handles Resume). If a game-over collapse is still running — for
-     * example because ON_PAUSE was missed or the skip was not composed — finish
-     * it now so the menu is visible even if the frame clock does not restart.
+     * screen handles Resume). The collapse is finished only if we already saw a
+     * genuine leave while it was running — not on every resume, and not when a
+     * LifecycleEventObserver is added and replays ON_RESUME up to the current state.
      */
     fun onEnterForeground() {
-        if (state == GameState.OVER) skipGameOverAnimation()
+        if (state == GameState.OVER && leftForegroundDuringGameOver) {
+            skipGameOverAnimation()
+        }
     }
 
     /** Advance the game by [seconds] of real time: entry delay, gravity, and lock delay. */
