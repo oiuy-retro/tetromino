@@ -48,6 +48,30 @@ class ScorePopupsTest {
         assertTrue(peak(big) { it.shakeX } > peak(small) { it.shakeX })
     }
 
+    @Test fun everyClearSizeLooksClearlyDifferent() {
+        val strengths = (1..4).map { com.oiuy.tetromino.game.ClearStrength.of(result(it)) }
+        val sizes = strengths.map { ScorePopups.sizeFor(it) }
+        for (i in 1 until 4) assertTrue("size grows a lot", sizes[i] > sizes[i - 1] * 1.15f)
+        assertTrue("a Tetris is about twice a single", sizes[3] > sizes[0] * 1.9f)
+        assertEquals(0f, ScorePopups.wobbleFor(strengths[0]), 1e-6f)
+        assertEquals(0f, ScorePopups.shakeFor(strengths[0]), 1e-6f)
+        assertTrue(ScorePopups.wobbleFor(strengths[3]) > 20f)
+        assertEquals(0f, ScorePopups.heat(strengths[0]), 1e-6f)
+        assertEquals(1f, ScorePopups.heat(strengths[3]), 1e-6f)
+    }
+
+    @Test fun deeperCombosGrowTheComboLineAndThePopup() {
+        val s = ScorePopups()
+        s.add(result(1, combo = 1), 5.0)
+        s.add(result(1, combo = 6), 5.0)
+        val (shallow, deep) = s.items
+        assertEquals(6, deep.combo)
+        assertTrue(deep.strength > shallow.strength)
+        assertTrue(ScorePopups.sizeFor(deep.strength) > ScorePopups.sizeFor(shallow.strength))
+        assertTrue(ScorePopups.comboTextSize(6) > ScorePopups.comboTextSize(1))
+        assertTrue(ScorePopups.comboHeat(6) > ScorePopups.comboHeat(1))
+    }
+
     @Test fun popupsPopInRiseAndFadeAway() {
         val s = ScorePopups()
         s.add(result(2), 6.0)
