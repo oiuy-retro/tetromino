@@ -12,14 +12,15 @@ class FirstSlideGraceTest {
         return g
     }
 
-    @Test fun extraTimeIsOneRowWithA250msFloor() {
+    @Test fun extraTimeIsOneRowWithA500msFloor() {
         assertEquals(1.0, Game.firstSlideExtraSeconds(1), 1e-9)
-        assertEquals(Scoring.secondsPerRow(6), Game.firstSlideExtraSeconds(6), 1e-9)
-        assertEquals(0.25, Game.firstSlideExtraSeconds(7), 1e-9)
-        assertEquals(0.25, Game.firstSlideExtraSeconds(15), 1e-9)
-        assertEquals(0.25, Game.firstSlideExtraSeconds(20), 1e-9)
-        assertTrue(Scoring.secondsPerRow(7) < 0.25)
-        assertTrue(Scoring.secondsPerRow(6) > 0.25)
+        assertEquals(Scoring.secondsPerRow(3), Game.firstSlideExtraSeconds(3), 1e-9)
+        assertEquals(0.5, Game.firstSlideExtraSeconds(4), 1e-9)
+        assertEquals(0.5, Game.firstSlideExtraSeconds(7), 1e-9)
+        assertEquals(0.5, Game.firstSlideExtraSeconds(15), 1e-9)
+        assertEquals(0.5, Game.firstSlideExtraSeconds(20), 1e-9)
+        assertTrue(Scoring.secondsPerRow(4) < 0.5)
+        assertTrue(Scoring.secondsPerRow(3) > 0.5)
     }
 
     @Test fun withoutSlidingThePieceDropsAfterOneRowTime() {
@@ -130,13 +131,114 @@ class FirstSlideGraceTest {
         assertEquals(placed + 1, g.piecesPlaced)
     }
 
-    @Test fun extraTimeIsAtLeast250msAtHighLevels() {
+    @Test fun extraTimeIsAtLeast500msAtHighLevels() {
         val g = airborne(15)
         assertTrue(g.moveRight())
         val extra = Game.firstSlideExtraSeconds(15)
-        assertEquals(0.25, extra, 1e-9)
+        assertEquals(0.5, extra, 1e-9)
         val total = Scoring.secondsPerRow(15) + extra
         g.tick(total - 1e-6); assertEquals(15, g.current!!.y)
         g.tick(2e-6); assertEquals(14, g.current!!.y)
+    }
+
+    // ------------------------------------------------------------ glide to the next row
+
+    @Test fun noGlideWithoutASlide() {
+        val g = airborne()
+        assertEquals(0.0, g.graceGlide, 1e-9)
+        g.tick(0.5); assertEquals(0.0, g.graceGlide, 1e-9)
+        g.tick(0.49); assertEquals(0.0, g.graceGlide, 1e-9)
+    }
+
+    @Test fun pieceGlidesEvenlyToTheNextRowDuringTheGrace() {
+        val g = airborne()                              // level 1: 1.0 s per row, grace 1.0 s
+        assertTrue(g.moveRight())
+        assertEquals(0.0, g.graceGlide, 1e-9)
+        g.tick(0.5); assertEquals(0.25, g.graceGlide, 1e-9)
+        g.tick(0.5); assertEquals(0.5, g.graceGlide, 1e-9)
+        g.tick(0.9); assertEquals(0.95, g.graceGlide, 1e-9)
+        assertEquals(15, g.current!!.y)                 // still logically on its row
+        g.tick(0.11)
+        assertEquals(14, g.current!!.y)                 // arrives as gravity moves it
+        assertEquals(0.0, g.graceGlide, 1e-9)           // then falls normally, row by row
+        g.tick(0.5); assertEquals(0.0, g.graceGlide, 1e-9)
+    }
+
+    @Test fun glideCoversTheWholeRemainingTimeWhenTheSlideComesLate() {
+        val g = airborne()
+        g.tick(0.5)                                     // 0.5 s already on the row
+        assertTrue(g.moveLeft())                        // 1.5 s left on the row
+        g.tick(0.75); assertEquals(0.5, g.graceGlide, 1e-9)
+        g.tick(0.74); assertEquals(15, g.current!!.y)
+        g.tick(0.02); assertEquals(14, g.current!!.y)
+    }
+
+    @Test fun glideLastsHalfASecondAtHighLevels() {
+        val g = airborne(15)
+        assertTrue(g.moveRight())
+        val total = Scoring.secondsPerRow(15) + 0.5
+        g.tick(total / 2); assertEquals(0.5, g.graceGlide, 1e-6)
+        assertEquals(15, g.current!!.y)
+    }
+
+    @Test fun laterSlidesKeepTheSameGlideGoing() {
+        val g = airborne()
+        assertTrue(g.moveRight())
+        g.tick(1.0); assertEquals(0.5, g.graceGlide, 1e-9)
+        assertTrue(g.moveRight())
+        assertEquals(0.5, g.graceGlide, 1e-9)
+        g.tick(0.5); assertEquals(0.75, g.graceGlide, 1e-9)
+    }
+
+    @Test fun noGlideWhenTheRowBelowIsBlocked() {
+        val g = newGame(1, 1); g.clearBoard()
+        g.debugSetCurrent(ActivePiece(PieceType.O, Rotation.SPAWN, 4, 15))
+        // The O fills columns x and x + 1. Block the row below column 6 only.
+        val below = g.current!!.cells().minOf { it.y } - 1
+        g.board[below][6] = PieceType.T
+        assertTrue(g.moveLeft())                        // x = 3: grace starts, row below is free
+        g.tick(0.5); assertTrue(g.graceGlide > 0.0)
+        assertTrue(g.moveRight())                       // x = 4: still free below
+        assertTrue(g.graceGlide > 0.0)
+        assertTrue(g.moveRight())                       // x = 5: now over the blocked cell
+        assertEquals(0.0, g.graceGlide, 1e-9)           // never drawn inside the stack
+    }
+
+    @Test fun noGlideWhenGrounded() {
+        val g = newGame(1, 1); g.clearBoard()
+        g.debugSetCurrent(ActivePiece(PieceType.O, Rotation.SPAWN, 4, 1))
+        assertTrue(g.moveRight())
+        g.tick(0.3); assertEquals(0.0, g.graceGlide, 1e-9)
+    }
+
+    @Test fun softDropEndsTheGlide() {
+        val g = airborne()
+        assertTrue(g.moveRight())
+        g.tick(0.5); assertTrue(g.graceGlide > 0.0)
+        g.setSoftDrop(true)
+        assertEquals(0.0, g.graceGlide, 1e-9)
+        g.setSoftDrop(false)
+        g.tick(0.1); assertEquals(0.0, g.graceGlide, 1e-9)
+    }
+
+    @Test fun glideEndsOnHoldAndOnTheNextPiece() {
+        val g = newGame(3, 1)
+        assertTrue(g.moveRight())
+        g.tick(0.5); assertTrue(g.graceGlide > 0.0)
+        assertTrue(g.hold())
+        assertEquals(0.0, g.graceGlide, 1e-9)
+        assertTrue(g.moveRight())
+        g.tick(0.5); assertTrue(g.graceGlide > 0.0)
+        g.hardDrop(); g.flushHardDropSlide()
+        assertEquals(0.0, g.graceGlide, 1e-9)
+    }
+
+    @Test fun pauseFreezesTheGlide() {
+        val g = airborne()
+        assertTrue(g.moveRight())
+        g.tick(0.5)
+        val before = g.graceGlide
+        g.pause(); g.tick(1.0)
+        assertEquals(before, g.graceGlide, 1e-9)
     }
 }
