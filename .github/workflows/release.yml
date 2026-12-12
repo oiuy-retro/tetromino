@@ -79,7 +79,9 @@ jobs:
           elif [ -n "$RELEASE_TAG" ]; then
             tag="$RELEASE_TAG"
             if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
-              echo "Tag $tag does not exist"; exit 1
+              # Test builds: no tag yet. The draft release targets this commit, and GitHub
+              # creates the tag only if the draft is published.
+              echo "new_tag=true" >> "$GITHUB_OUTPUT"
             fi
           fi
           if [ -n "$tag" ]; then
@@ -153,4 +155,8 @@ jobs:
             echo "A release for $TAG already exists, so it was left alone. The APK is in this run's artifact."
             exit 0
           fi
-          gh release create "$TAG" dist/* --verify-tag --draft $pre --title "$TAG" --notes "Signed build of $TAG. See CHANGELOG.md."
+          if [ "${{ steps.ver.outputs.new_tag }}" = "true" ]; then
+            gh release create "$TAG" dist/* --draft $pre --target "$GITHUB_SHA" --title "$TAG" --notes "Signed build of $TAG. See CHANGELOG.md."
+          else
+            gh release create "$TAG" dist/* --verify-tag --draft $pre --title "$TAG" --notes "Signed build of $TAG. See CHANGELOG.md."
+          fi
