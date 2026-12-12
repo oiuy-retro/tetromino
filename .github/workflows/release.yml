@@ -38,10 +38,16 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - uses: android-actions/setup-android@v3
-
+      # Uses the Android SDK that GitHub's Ubuntu runner already has.
+      # (android-actions/setup-android@v3 fails: it installs the old "tools"
+      # package, which the SDK repository no longer has.)
       - name: Install SDK platform 37 and build-tools 36.0.0
-        run: sdkmanager --install "platforms;android-37" "build-tools;36.0.0" "platform-tools"
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then
+            sdkmanager=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
+          fi
+          "$sdkmanager" --install "platforms;android-37" "build-tools;36.0.0" "platform-tools"
 
       - uses: gradle/actions/setup-gradle@v4
 
