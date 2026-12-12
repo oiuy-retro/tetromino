@@ -18,6 +18,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing tag to attach the APK to as a draft release (leave empty for an artifact only)"
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -38,20 +43,46 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - uses: android-actions/setup-android@v3
-
+      # Uses the Android SDK that GitHub's Ubuntu runner already has.
+      # (android-actions/setup-android@v3 fails: it installs the old "tools"
+      # package, which the SDK repository no longer has.)
       - name: Install SDK platform 37 and build-tools 36.0.0
-        run: sdkmanager --install "platforms;android-37" "build-tools;36.0.0" "platform-tools"
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then
+            sdkmanager=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
+          fi
+          list=$("$sdkmanager" --list 2>/dev/null)
+          echo "Platforms 36 and up on the stable channel:"
+          echo "$list" | grep -E '^ *platforms;android-(3[6-9]|[4-9][0-9])' | sort -u || true
+          platform=$(echo "$list" | awk '{print $1}' | grep -E '^platforms;android-37(\.0)?$' | head -n 1)
+          if [ -z "$platform" ]; then
+            echo "::error::Android platform 37 isn't on the stable SDK channel. Preview channel platforms:"
+            "$sdkmanager" --list --channel=3 2>/dev/null | grep -E '^ *platforms;' | sort -u | tail -n 15
+            exit 1
+          fi
+          "$sdkmanager" --install "$platform" "build-tools;36.0.0" "platform-tools"
 
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Work out version and APK name
         id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           version_name=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
           if [ -z "$version_name" ]; then echo "versionName not found in app/build.gradle.kts"; exit 1; fi
+          tag=""
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             tag="$GITHUB_REF_NAME"
+          elif [ -n "$RELEASE_TAG" ]; then
+            tag="$RELEASE_TAG"
+            if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+              echo "Tag $tag does not exist"; exit 1
+            fi
+          fi
+          if [ -n "$tag" ]; then
             case "$tag" in
               "v$version_name"|"v$version_name"-*) ;;
               *) echo "Tag $tag does not match versionName $version_name"; exit 1 ;;
@@ -122,4 +153,4 @@ jobs:
             echo "A release for $TAG already exists, so it was left alone. The APK is in this run's artifact."
             exit 0
           fi
-          gh release create "$TAG" dist/* --draft $pre --title "$TAG" --notes "Signed build of $TAG. See CHANGELOG.md."
+          gh release create "$TAG" dist/* --verify-tag --draft $pre --title "$TAG" --notes "Signed build of $TAG. See CHANGELOG.md."
