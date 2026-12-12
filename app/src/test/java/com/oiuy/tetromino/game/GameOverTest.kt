@@ -116,7 +116,7 @@ class GameOverTest {
         assertEquals(GameOverTiming.FLOOR_DELAY, effect.drops[0].startTime, 1e-9)
         assertEquals(GameOverTiming.FLOOR_DELAY + effect.stagger, effect.drops[1].startTime, 1e-9)
         assertEquals(GameOverTiming.TARGET_STAGGER, effect.stagger, 1e-9)
-        assertNull(effect.failsafeAt)
+        assertTrue(effect.drops.none { it.kind == GameOverDropKind.MERGED })
     }
 
     @Test fun sameLeftmostColumnFallsBottomFirst() {
@@ -158,12 +158,11 @@ class GameOverTest {
         assertTrue(GameOverCollapse.canFall(tall, listOf(tall)))
     }
 
-    // ---------------------------------------------------------------- failsafe
+    // ---------------------------------------------------------------- stuck sections merge
 
-    @Test fun mutuallyBlockingSectionsTriggerTheFailsafe() {
-        // Two synthetic sections that sit on each other in a cycle. This cannot
-        // happen for 4-connected groups on a real board (blocking is downward),
-        // but is the guard for interlocking regions.
+    @Test fun mutuallyBlockingSectionsMergeAndFallTogether() {
+        // Two sections that hold each other up: T has a cell above J in column 0,
+        // J has a cell above T in column 1.
         val a = section(0, PieceType.T, 0 to 3, 1 to 1)
         val b = section(1, PieceType.J, 1 to 2, 0 to 0)
         assertFalse(GameOverCollapse.canFall(a, listOf(a, b)))
@@ -172,34 +171,114 @@ class GameOverTest {
 
         val steps = GameOverCollapse.dropSequence(listOf(a, b))
         assertEquals(1, steps.size)
-        assertTrue(steps[0].failsafe)
-        assertEquals(setOf(0, 1), steps[0].sections.map { it.id }.toSet())
+        assertTrue(steps[0].merged)
+        val merged = steps[0].sections.single()
+        assertEquals(2, merged.mergedCount)
+        assertEquals(4, merged.cells.size)
+        // Each cell keeps its own colour.
+        assertEquals(PieceType.T, merged.typeAt(Cell(0, 3)))
+        assertEquals(PieceType.T, merged.typeAt(Cell(1, 1)))
+        assertEquals(PieceType.J, merged.typeAt(Cell(1, 2)))
+        assertEquals(PieceType.J, merged.typeAt(Cell(0, 0)))
 
         val effect = GameOverCollapse.plan(listOf(a, b))
-        assertNotNull(effect.failsafeAt)
-        assertEquals(GameOverTiming.FLOOR_DELAY + GameOverTiming.FAILSAFE_TIMEOUT, effect.failsafeAt!!, 1e-9)
-        assertEquals(2, effect.drops.size)
-        assertTrue(effect.drops.all { it.kind == GameOverDropKind.FAILSAFE })
-        assertTrue(effect.drops.all { it.startTime == effect.failsafeAt })
-        assertTrue(effect.duration >= effect.failsafeAt!! + GameOverTiming.fallTime(3) - 1e-9)
+        assertEquals(1, effect.drops.size)
+        val drop = effect.drops.single()
+        assertEquals(GameOverDropKind.MERGED, drop.kind)
+        assertEquals(GameOverTiming.FLOOR_DELAY + GameOverTiming.MERGE_BEAT, drop.startTime, 1e-9)
+        assertTrue(effect.duration >= drop.startTime + GameOverTiming.fallTime(3) - 1e-9)
     }
 
-    @Test fun failsafeCanFollowNormalDrops() {
+    @Test fun onlyTheStuckSectionsMergeAndTheRestStillFallOneByOne() {
         val ground = section(0, PieceType.O, 5 to 0)
         val a = section(1, PieceType.T, 0 to 3, 1 to 1)
         val b = section(2, PieceType.J, 1 to 2, 0 to 0)
-        val steps = GameOverCollapse.dropSequence(listOf(ground, a, b))
-        assertFalse(steps[0].failsafe)
-        assertEquals(0, steps[0].sections.single().id)
-        assertTrue(steps[1].failsafe)
-        assertEquals(setOf(1, 2), steps[1].sections.map { it.id }.toSet())
+        val right = section(3, PieceType.L, 8 to 0)
+        val steps = GameOverCollapse.dropSequence(listOf(ground, a, b, right))
+        // The free sections fall on their own first, then the stuck pair merges.
+        assertEquals(listOf(0, 3), steps.take(2).map { it.sections.single().id })
+        assertFalse(steps[0].merged)
+        assertFalse(steps[1].merged)
+        assertTrue(steps[2].merged)
+        assertEquals(setOf(1, 2), steps[2].sections.single().cells.map {
+            if (it in a.cells) 1 else 2
+        }.toSet())
+        assertEquals(3, steps.size)
+    }
 
-        val effect = GameOverCollapse.plan(listOf(ground, a, b))
+    @Test fun mergingRepeatsUntilSomethingCanFall() {
+        // A ring of three: A rests on B, B rests on C, C rests on A, each in its own column.
+        val a = section(0, PieceType.T, 0 to 5, 1 to 1)
+        val b = section(1, PieceType.J, 1 to 3, 2 to 0)
+        val c = section(2, PieceType.S, 2 to 4, 0 to 2)
+        val all = listOf(a, b, c)
+        for (s in all) assertFalse(GameOverCollapse.canFall(s, all))
+        val steps = GameOverCollapse.dropSequence(all)
+        assertEquals(1, steps.size)
+        val merged = steps.single().sections.single()
+        assertEquals(3, merged.mergedCount)
+        assertEquals(6, merged.cells.size)
+    }
+
+    @Test fun aSectionRestingOnALockedPairIsNotPulledIn() {
+        // Pair A+B lock each other in columns 1-2. C sits left of them and rests on A in
+        // column 1, so it is further left than the pair but is not part of the ring.
+        val a = section(0, PieceType.T, 1 to 3, 2 to 1)
+        val b = section(1, PieceType.J, 2 to 2, 1 to 0)
+        val c = section(2, PieceType.Z, 0 to 6, 1 to 6)
+        val all = listOf(a, b, c)
+        for (s in all) assertFalse(GameOverCollapse.canFall(s, all))
+        assertEquals(setOf(0, 1), GameOverCollapse.lockedRing(all).map { it.id }.toSet())
+        val steps = GameOverCollapse.dropSequence(all)
+        assertEquals(2, steps.size)
+        assertTrue(steps[0].merged)
+        assertEquals(2, steps[0].sections.single().mergedCount)
+        assertEquals(2, steps[1].sections.single().id)
+        assertFalse(steps[1].merged)
+    }
+
+    @Test fun restsOnListsEverySectionStraightBelow() {
+        val top = section(0, PieceType.T, 3 to 6)
+        val near = section(1, PieceType.J, 3 to 4)
+        val far = section(2, PieceType.S, 3 to 1)
+        val side = section(3, PieceType.O, 7 to 0)
+        val edges = GameOverCollapse.restsOn(listOf(top, near, far, side))
+        assertEquals(setOf(1, 2), edges[0])
+        assertEquals(setOf(2), edges[1])
+        assertTrue(edges[2].isEmpty())
+        assertTrue(edges[3].isEmpty())
+    }
+
+    @Test fun aRealBoardNeverDropsEverythingAtOnce() {
+        // Interlocked T and J from a real stack, plus an unrelated I on the right.
+        // T: (0,3) (0,2) (1,2). J: (0,1) (1,1) (2,1) (2,2) (2,3) (1,3).
+        // The T sits on the J in column 0 and the J sits on the T in column 1.
+        val b = board(
+            cell(0, 3, PieceType.T), cell(0, 2, PieceType.T), cell(1, 2, PieceType.T),
+            cell(0, 1, PieceType.J), cell(1, 1, PieceType.J), cell(2, 1, PieceType.J),
+            cell(2, 2, PieceType.J), cell(2, 3, PieceType.J), cell(1, 3, PieceType.J),
+            cell(9, 0, PieceType.I), cell(9, 1, PieceType.I),
+        )
+        assertEquals(3, GameOverCollapse.sections(b).size)
+        val effect = GameOverCollapse.create(b)
+        assertEquals(2, effect.drops.size)
         assertEquals(GameOverDropKind.FALL, effect.drops[0].kind)
-        assertEquals(0, effect.drops[0].section.id)
-        assertTrue(effect.drops.drop(1).all { it.kind == GameOverDropKind.FAILSAFE })
-        val expected = GameOverTiming.FLOOR_DELAY + effect.stagger + GameOverTiming.FAILSAFE_TIMEOUT
-        assertEquals(expected, effect.failsafeAt!!, 1e-9)
+        assertEquals(GameOverDropKind.MERGED, effect.drops[1].kind)
+        val starts = effect.drops.map { it.startTime }
+        assertEquals("every drop has its own start", starts.size, starts.distinct().size)
+    }
+
+    @Test fun mergedSectionsFlashJustBeforeTheyFall() {
+        val a = section(0, PieceType.T, 0 to 3, 1 to 1)
+        val b = section(1, PieceType.J, 1 to 2, 0 to 0)
+        val effect = GameOverCollapse.plan(listOf(a, b))
+        val drop = effect.drops.single()
+        effect.elapsed = drop.startTime - GameOverTiming.MERGE_BEAT - 0.01
+        assertEquals(0f, effect.mergeFlash(drop), 1e-6f)
+        effect.elapsed = drop.startTime - GameOverTiming.MERGE_BEAT * 0.6
+        assertTrue(effect.mergeFlash(drop) > 0.5f)
+        effect.elapsed = drop.startTime + 0.01
+        assertEquals(0f, effect.mergeFlash(drop), 1e-6f)
     }
 
     // ---------------------------------------------------------------- timing and motion
@@ -373,7 +452,7 @@ class GameOverTest {
         }
         val effect = GameOverCollapse.create(b)
         assertEquals(Game.VISIBLE_HEIGHT * Game.WIDTH, effect.sections.size)
-        assertNull(effect.failsafeAt)
+        assertTrue(effect.drops.none { it.kind == GameOverDropKind.MERGED })
         assertTrue(effect.drops.all { it.kind == GameOverDropKind.FALL })
         assertTrue("full visible board: ${effect.duration}", effect.duration <= GameOverTiming.MAX_TOTAL + 1e-9)
         assertTrue(effect.stagger < GameOverTiming.TARGET_STAGGER)

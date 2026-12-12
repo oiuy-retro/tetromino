@@ -321,6 +321,7 @@ class Game(
                 lastMoveWasRotation = true
                 lastKickIndex = i
                 onPieceMoved()
+                events.push(GameEvent.Rotated)
                 return true
             }
         }
@@ -362,6 +363,7 @@ class Game(
         while (stepDown()) rows++
         score += 2L * rows
         val slide = if (rows > 0) HardDropTiming.create(start, rows) else null
+        if (slide == null) events.push(GameEvent.HardDropLanded(0))
         lock(slide)
     }
 
@@ -488,6 +490,7 @@ class Game(
 
     private fun onHardDropSlideFinished() {
         hardDropBoard = null
+        hardDropEffect?.let { events.push(GameEvent.HardDropLanded(it.rows)) }
         val held = pendingLineClear
         if (held != null) {
             pendingLineClear = null
@@ -576,7 +579,10 @@ class Game(
             applyScore(cleared, tSpin)
             canHold = true
             pendingSpawn = bag.next()
-            val effect = LineClearTiming.create(falling, frozen, cleared)
+            val effect = LineClearTiming.create(falling, frozen, cleared).copy(
+                result = lastClear,
+                centerRow = fullRows.average() + 0.5,
+            )
             if (slide != null) {
                 hardDropEffect = slide
                 hardDropBoard = snapshot
@@ -586,6 +592,10 @@ class Game(
             }
         } else {
             applyScore(0, tSpin)
+            if (tSpin != TSpin.NONE) {
+                val rows = cur.cells().map { it.y }
+                lastClear?.let { events.push(GameEvent.TSpinScored(it, (rows.min() + rows.max()) / 2.0 + 0.5)) }
+            }
             canHold = true
             if (slide != null) {
                 hardDropEffect = slide
@@ -600,7 +610,7 @@ class Game(
     private fun startLineClear(effect: LineClearEffect) {
         lineClearEffect = effect
         entryDelayRemaining = effect.duration
-        events.push(GameEvent.LinesCleared(effect.rowsCleared))
+        events.push(GameEvent.LinesCleared(effect.rowsCleared, effect.result, effect.centerRow))
     }
 
     private fun finishEntryDelay() {
