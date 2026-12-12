@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- First-slide play aid: the extra time on the row is now at least 500 milliseconds (was 250). Levels 1 to 3 keep one extra row-time, which is already longer; from level 4 up the extra time is 500 milliseconds.
+- While that extra time runs, the piece no longer sits still on its row. It glides down evenly and reaches the next row exactly when gravity moves it there, then falls normally. The glide is only how the piece is drawn: collision, locking, the lock delay, the 15-move limit and scoring still use whole rows. It stops during soft drop, and the piece is drawn on its row whenever the row below is blocked.
+
 ## 0.4.1 (Unreleased)
 
 - Combines 0.4.0 with the 0.3.1 fix: the game-over collapse plays during normal play again. 0.4.0-pre.1 was built without that fix.

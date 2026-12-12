@@ -561,7 +561,15 @@ private fun DrawScope.drawBoard(game: Game) {
     if (game.state != GameState.OVER) {
         game.ghost()?.let { g -> for (c in g.cells()) if (c.y < Game.VISIBLE_HEIGHT) drawCell(pos(c.x, c.y), cell, cur.type.color(), ghost = true) }
     }
-    for (c in cur.cells()) if (c.y < Game.VISIBLE_HEIGHT) drawCell(pos(c.x, c.y), cell, cur.type.color())
+    // During the first-slide grace the piece glides down toward the next row (presentation only).
+    // Clip to the field so a cell easing out of the hidden rows does not draw above the board.
+    val glide = game.graceGlide.toFloat()
+    clipRect(0f, 0f, size.width, size.height) {
+        for (c in cur.cells()) {
+            val y = c.y - glide
+            if (y < Game.VISIBLE_HEIGHT) drawCell(pos(c.x.toFloat(), y), cell, cur.type.color())
+        }
+    }
 }
 
 /** Faint vertical smear of a hard-dropped piece, clipped to the visible field. */
