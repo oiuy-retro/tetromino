@@ -58,11 +58,10 @@ fun BackgroundSceneCanvas(scene: BackgroundScene, frame: Long, modifier: Modifie
         frame
         val minDim = size.minDimension
         val outlineStroke = cache.stroke(1.5f * density)
-        val glowStroke = cache.glow(2.5f * density)
         for (i in 0 until scene.count) {
             val cx = (scene.x[i] + scene.driftX(i)) * size.width
             val cy = (scene.y[i] + scene.driftY(i)) * size.height
-            val r = scene.radius[i] * minDim * (0.55f + 0.45f * scene.depth[i]) * scene.pulseScale(i)
+            val r = scene.radius[i] * minDim * (0.55f + 0.45f * scene.depth[i]) * scene.pulseScale(i) * scene.pushScale(i)
             buildShape(paths[i], scene.kinds[i], cx, cy, r, scene.rotation[i].toFloat())
             boundTop[i] = cy - r
             boundBottom[i] = cy + r
@@ -70,17 +69,25 @@ fun BackgroundSceneCanvas(scene: BackgroundScene, frame: Long, modifier: Modifie
             drawPath(paths[i], outlines[i], style = outlineStroke)
         }
 
-        val bandH = WaveTiming.BAND_FRACTION * size.height
-        val brush = cache.rainbow(bandH)
         for (w in 0 until BackgroundScene.MAX_WAVES) {
             if (!scene.waveActive[w]) continue
             val e = scene.waveElapsed[w]
             val d = scene.waveDuration[w]
-            val a = WaveTiming.alpha(e, d) * WaveTiming.intensity(scene.waveLines[w])
+            val strength = scene.waveStrength[w]
+            val a = WaveTiming.alpha(e, d) * WaveTiming.intensityFor(strength)
             if (a <= 0.01f) continue
-            val top = WaveTiming.bandCenterY(e, d, size.height) - bandH / 2f
-            drawWave(scene, paths, boundTop, boundBottom, brush, top, bandH, a, glowStroke)
+            val fraction = WaveTiming.bandFractionFor(strength)
+            val bandH = fraction * size.height
+            val top = WaveTiming.bandCenterY(e, d, size.height, fraction) - bandH / 2f
+            drawWave(
+                scene, paths, boundTop, boundBottom, cache.rainbow(bandH), top, bandH, a,
+                cache.glow(2.5f * density * WaveTiming.glowFor(strength)),
+            )
         }
+
+        // Depth haze: darken toward the edges, so the far plane reads as farther back than
+        // the playfield, which stays crisp on top.
+        drawRect(cache.haze(size.width, size.height))
     }
 }
 
@@ -117,10 +124,25 @@ private class BrushCache {
     private var strokeObj: Stroke? = null
     private var glowWidth = -1f
     private var glowObj: Stroke? = null
+    private var hazeW = -1f
+    private var hazeH = -1f
+    private var hazeObj: Brush? = null
+
+    fun haze(width: Float, height: Float): Brush {
+        val cached = hazeObj
+        if (cached != null && width == hazeW && height == hazeH) return cached
+        return Brush.radialGradient(
+            0f to Color.Transparent,
+            0.55f to Color(0x22000000),
+            1f to Color(0x88000000),
+            center = Offset(width / 2f, height * 0.55f),
+            radius = maxOf(width, height) * 0.75f,
+        ).also { hazeObj = it; hazeW = width; hazeH = height }
+    }
 
     fun rainbow(height: Float): Brush {
         val cached = brush
-        if (cached != null && height == brushHeight) return cached
+        if (cached != null && kotlin.math.abs(height - brushHeight) < 0.5f) return cached
         return Brush.verticalGradient(RainbowStops, startY = 0f, endY = height).also {
             brush = it
             brushHeight = height

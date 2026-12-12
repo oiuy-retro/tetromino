@@ -1,13 +1,32 @@
 package com.oiuy.tetromino.game
 
 /**
- * Presentation events the game emits for reactive visuals (the far background).
- * They never affect gameplay. More kinds can be added later (for example level up,
- * hold, T-spin, game over) without changing how they are delivered.
+ * Presentation events the game emits for reactive visuals and haptics (the far background,
+ * score popups, vibration). They never affect gameplay.
  */
 sealed interface GameEvent {
-    /** Rows were cleared, emitted when the line-clear animation starts. [lines] is 1 to 4. */
-    data class LinesCleared(val lines: Int) : GameEvent
+    /**
+     * Rows were cleared, emitted when the line-clear animation starts. [lines] is 1 to 4.
+     * [result] is the scoring of that lock (null only in old call sites and tests), and
+     * [centerRow] is the middle of the cleared rows in board rows (y-up, cell centres at n + 0.5).
+     */
+    data class LinesCleared(
+        val lines: Int,
+        val result: ClearResult? = null,
+        val centerRow: Double = 10.0,
+    ) : GameEvent {
+        /** How big the clear feels, from [ClearStrength]. */
+        val strength: Float get() = result?.let { ClearStrength.of(it) } ?: ClearStrength.forLines(lines)
+    }
+
+    /** A T-spin that scored without clearing a row. [centerRow] is the piece's middle row. */
+    data class TSpinScored(val result: ClearResult, val centerRow: Double) : GameEvent
+
+    /** The active piece rotated (including a buffered rotate applied at spawn). */
+    data object Rotated : GameEvent
+
+    /** A hard-dropped piece reached its landing (end of the slide). [rows] is the distance. */
+    data class HardDropLanded(val rows: Int) : GameEvent
 }
 
 /** Small FIFO the game appends to and the UI drains once per frame. */
