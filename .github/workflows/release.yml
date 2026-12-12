@@ -47,7 +47,16 @@ jobs:
           if [ ! -x "$sdkmanager" ]; then
             sdkmanager=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
           fi
-          "$sdkmanager" --install "platforms;android-37" "build-tools;36.0.0" "platform-tools"
+          list=$("$sdkmanager" --list 2>/dev/null)
+          echo "Platforms 36 and up on the stable channel:"
+          echo "$list" | grep -E '^ *platforms;android-(3[6-9]|[4-9][0-9])' | sort -u || true
+          platform=$(echo "$list" | awk '{print $1}' | grep -E '^platforms;android-37(\.0)?$' | head -n 1)
+          if [ -z "$platform" ]; then
+            echo "::error::Android platform 37 isn't on the stable SDK channel. Preview channel platforms:"
+            "$sdkmanager" --list --channel=3 2>/dev/null | grep -E '^ *platforms;' | sort -u | tail -n 15
+            exit 1
+          fi
+          "$sdkmanager" --install "$platform" "build-tools;36.0.0" "platform-tools"
 
       - uses: gradle/actions/setup-gradle@v4
 
