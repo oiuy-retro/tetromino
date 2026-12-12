@@ -103,6 +103,13 @@ object GameLayoutMath {
     const val LABEL_LINE_MULT = 1.3f
     /** "HOLD" is 4 capital letters; width budget in ems so the word fits the circle. */
     const val LABEL_WIDTH_EMS = 3.4f
+    /**
+     * The board group (previews, hold, field) is drawn at this fraction of the largest size
+     * that fits, so the far background shows around it. The group stays centered
+     * horizontally and is centered vertically inside the footprint the full-size group
+     * would have used (so there is no large gap under the score row).
+     */
+    const val FIELD_SCALE = 0.88f
 
     private const val SMALL_TO_NEXT = 0.72f
     private const val ITEM_GAP_CELLS = 0.15f
@@ -125,10 +132,25 @@ object GameLayoutMath {
         require(availW > 0f && availH > 0f) { "available size must be positive" }
         val margin = marginPx.coerceAtLeast(0f)
         val typo = typography(availW)
-        val full = layout(availW, availH, FULL_PREVIEWS, margin, typo)
-        if (full.nextCircle.width >= MIN_CIRCLE_PX) return full
-        val compact = layout(availW, availH, COMPACT_PREVIEWS, margin, typo)
-        return if (compact.nextCircle.width >= full.nextCircle.width) compact else full
+        val full = layout(availW, availH, FULL_PREVIEWS, margin, typo, FIELD_SCALE, 0f)
+        val n = if (full.nextCircle.width >= MIN_CIRCLE_PX) {
+            FULL_PREVIEWS
+        } else {
+            val compact = layout(availW, availH, COMPACT_PREVIEWS, margin, typo, FIELD_SCALE, 0f)
+            if (compact.nextCircle.width >= full.nextCircle.width) COMPACT_PREVIEWS else FULL_PREVIEWS
+        }
+        val scaled = if (n == FULL_PREVIEWS) full else layout(availW, availH, n, margin, typo, FIELD_SCALE, 0f)
+        val reference = layout(availW, availH, n, margin, typo, 1f, 0f)
+        val top = ((reference.group.height - scaled.group.height) / 2f).coerceAtLeast(0f)
+        if (top <= 0f) return scaled
+        return layout(availW, availH, n, margin, typo, FIELD_SCALE, top)
+    }
+
+    /** The full-size (unscaled) layout with the same preview count, for tests and comparisons. */
+    fun unscaled(availW: Float, availH: Float, marginPx: Float = DEFAULT_MARGIN_PX): GameLayout {
+        val margin = marginPx.coerceAtLeast(0f)
+        val n = compute(availW, availH, margin).previewCount
+        return layout(availW, availH, n, margin, typography(availW), 1f, 0f)
     }
 
     private data class StripFracs(
@@ -159,6 +181,8 @@ object GameLayoutMath {
         n: Int,
         margin: Float,
         typo: GameTypography,
+        scale: Float,
+        top: Float,
     ): GameLayout {
         val s = strip(n)
         // A couple of iterations so the label band (which depends on circle width) and
@@ -169,7 +193,7 @@ object GameLayoutMath {
         repeat(4) {
             val cellFromW = (availW - 2f * margin) / COLS
             val cellFromH = (availH - 2f * margin - labelBand - STRIP_FIELD_GAP_PX) / (ROWS + s.nextDia)
-            cell = minOf(cellFromW, cellFromH).coerceAtLeast(1f)
+            cell = (minOf(cellFromW, cellFromH) * scale).coerceAtLeast(1f)
             val dn = s.nextDia * cell
             labelPx = minOf(typo.previewLabelPx, dn / LABEL_WIDTH_EMS).coerceAtLeast(8f)
             labelBand = labelPx * LABEL_LINE_MULT + LABEL_GAP_PX
@@ -186,9 +210,9 @@ object GameLayoutMath {
         val groupH = innerH + 2f * margin
 
         val gx = (availW - groupW) / 2f
-        // Top-align so unused height (very tall or square windows) sits below the field,
-        // instead of opening a gap between the score row and the next/hold row.
-        val gy = 0f
+        // Top-align (plus half of what FIELD_SCALE gave up) so unused height on very tall or
+        // square windows sits below the field, instead of opening a big gap under the score row.
+        val gy = top
         val innerX = gx + margin
         val innerY = gy + margin
 

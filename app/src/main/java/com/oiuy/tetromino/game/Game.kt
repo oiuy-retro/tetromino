@@ -103,6 +103,9 @@ class Game(
     /** Seconds left of the line-clear entry delay. 0 when none is running. */
     var entryDelayRemaining = 0.0
         private set
+    /** Presentation events (line clears, ...) for reactive visuals. The UI drains these each frame. */
+    val events = GameEventQueue()
+
     /** Presentation-only animation; null when no line-clear animation is playing. */
     var lineClearEffect: LineClearEffect? = null
         private set
@@ -444,8 +447,7 @@ class Game(
         val held = pendingLineClear
         if (held != null) {
             pendingLineClear = null
-            lineClearEffect = held
-            entryDelayRemaining = held.duration
+            startLineClear(held)
         } else if (pendingSpawn != null) {
             finishEntryDelay()
         }
@@ -535,8 +537,7 @@ class Game(
                 hardDropBoard = snapshot
                 pendingLineClear = effect
             } else {
-                lineClearEffect = effect
-                entryDelayRemaining = effect.duration
+                startLineClear(effect)
             }
         } else {
             applyScore(0, tSpin)
@@ -549,6 +550,12 @@ class Game(
                 spawn(bag.next())
             }
         }
+    }
+
+    private fun startLineClear(effect: LineClearEffect) {
+        lineClearEffect = effect
+        entryDelayRemaining = effect.duration
+        events.push(GameEvent.LinesCleared(effect.rowsCleared))
     }
 
     private fun finishEntryDelay() {
