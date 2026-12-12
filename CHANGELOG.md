@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 (Unreleased)
+
+- The board (next queue, hold and playfield) is drawn at 88% of the largest size that fits. It stays centered left to right and sits centered in the space the full-size board used, so the background shows around it. The line-clear, game-over and hard-drop animations follow the new size.
+- Far background: 9 to 13 dim, low-contrast shapes (circles, triangles, squares, diamonds, pentagons, hexagons and stars) behind the board. Each one slowly grows and shrinks (10 to 26 percent, every 3 to 8 seconds, at its own rate) and drifts a little; nearer shapes are slightly larger, brighter and drift more. The playfield, previews and score bar stay opaque so the game is as readable as before.
+- On a line clear, every background shape gets a spin in a random direction (clockwise or counter-clockwise) that eases out: about 50 degrees for a single, 85 for a double, 125 for a triple and 180 for a Tetris, give or take 20 percent per shape. A bright rainbow band sweeps from the bottom of the screen to the top in 0.93 seconds (single) to 1.17 seconds (Tetris). It only lights up the background shapes, not the gaps between them, and anything on top (playfield, previews, score bar) covers it.
+- The background stops while the game is paused (including the automatic pause when you leave the app) and continues on resume.
+- The game now reports events (for now, lines cleared and how many) to the background, so more reactions can be added later.
+
 ## 0.3.1 (Unreleased)
 
 - The game-over collapse plays again during normal play. In 0.3.0 the Game Over menu could appear at once, with no falling sections, because a lifecycle observer replayed ON_RESUME (or a resume without a prior leave) and that skipped the collapse. The collapse is now skipped only if the app actually went to the background while it was running, or when you return after that.

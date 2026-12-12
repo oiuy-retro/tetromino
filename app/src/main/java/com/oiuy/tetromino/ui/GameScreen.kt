@@ -48,6 +48,8 @@ import com.oiuy.tetromino.game.HardDropEffect
 import com.oiuy.tetromino.game.LineClearEffect
 import com.oiuy.tetromino.game.PieceType
 import com.oiuy.tetromino.game.TSpin
+import com.oiuy.tetromino.ui.background.BackgroundScene
+import com.oiuy.tetromino.ui.background.BackgroundSceneCanvas
 import kotlinx.coroutines.isActive
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -69,14 +71,19 @@ fun GameScreen(
     var best by remember(highScore) { mutableLongStateOf(highScore) }
     // Bumped on ON_RESUME so withFrameNanos is restarted if the previous clock hung.
     var frameClock by remember { mutableIntStateOf(0) }
+    // Far-background scene. Kept across restarts; only advanced while the game is not paused.
+    val scene = remember { BackgroundScene() }
 
     LaunchedEffect(game, frameClock) {
         var last = -1L
         var savedOver = false
         while (isActive) {
             withFrameNanos { now ->
-                if (last >= 0) game.tick(((now - last) / 1e9).coerceAtMost(0.1))
+                val dt = if (last >= 0) ((now - last) / 1e9).coerceAtMost(0.1) else 0.0
+                if (last >= 0) game.tick(dt)
                 last = now
+                game.events.drain { scene.onEvent(it) }
+                if (game.state != GameState.PAUSED) scene.advance(dt)
                 frame++
             }
             if (game.state == GameState.OVER && !savedOver) {
@@ -112,6 +119,7 @@ fun GameScreen(
         onHold = { game.hold(); frame++ },
         isGrounded = { game.isGrounded() },
         onSkipGameOver = { game.skipGameOverAnimation(); frame++ },
+        scene = scene,
     )
 }
 
@@ -145,8 +153,11 @@ private fun GameScaffold(
     onHold: () -> Unit,
     isGrounded: () -> Boolean,
     onSkipGameOver: () -> Unit,
+    scene: BackgroundScene? = null,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Far background first, so the playfield, previews and HUD draw over it.
+        if (scene != null) BackgroundSceneCanvas(scene, frame, Modifier.fillMaxSize())
         val screenW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val density = LocalDensity.current
         val fontScale = density.fontScale.coerceAtLeast(0.5f)
@@ -160,8 +171,10 @@ private fun GameScaffold(
         val fieldOriginY = typo.hudHeightPx + layout.field.y
 
         Column(Modifier.fillMaxSize()) {
+            // The HUD band is opaque so the background (and its rainbow wave) never sits behind the numbers.
             Row(
                 Modifier.fillMaxWidth()
+                    .background(Bg)
                     .height(with(density) { typo.scoreRowHeightPx.toDp() })
                     .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -186,6 +199,7 @@ private fun GameScaffold(
                 style = tightTextStyle(clearSp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(Bg)
                     .height(with(density) { typo.clearBandHeightPx.toDp() })
                     .padding(horizontal = 6.dp),
             )
@@ -771,6 +785,7 @@ private fun GameLayoutPreview() {
             onHold = {},
             isGrounded = { false },
             onSkipGameOver = {},
+            scene = remember { BackgroundScene(Random(2)) },
         )
     }
 }

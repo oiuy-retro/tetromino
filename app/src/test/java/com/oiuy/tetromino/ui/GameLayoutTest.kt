@@ -62,9 +62,12 @@ class GameLayoutTest(
         assertTrue("$label: hold label inside group", L.holdLabel.isInside(L.group))
 
         assertEquals("$label: group centered horizontally", (availW - L.group.width) / 2f, L.group.x, 1f)
-        // Top-aligned: no empty band above the next/hold row.
-        assertEquals("$label: group top-aligned", 0f, L.group.y, 1f)
-        assertTrue("$label: top margin is only a few pixels", L.nextLabel.y <= m + 1f)
+        // Scaled down and centered in the full-size footprint: only a small band above the next/hold row.
+        val ref = GameLayoutMath.unscaled(availW, availH)
+        assertEquals("$label: cell is FIELD_SCALE of full size", ref.cell * GameLayoutMath.FIELD_SCALE, L.cell, 0.6f + ref.cell * 0.02f)
+        assertEquals("$label: group centered in full-size footprint", (ref.group.height - L.group.height) / 2f, L.group.y, 1f)
+        assertTrue("$label: group top band is small", L.group.y <= ref.group.height * 0.08f)
+        assertTrue("$label: top margin is only a few pixels", L.nextLabel.y <= L.group.y + m + 1f)
 
         assertTrue("$label: next is left of hold", L.nextCircle.right < L.holdCircle.x)
         assertEquals("$label: hold flush with field right", L.field.right, L.holdCircle.right, 0.51f)
@@ -115,8 +118,9 @@ class GameLayoutHudAndMarginTest {
     fun generousHeightUsesOnlyASmallSideMargin() {
         val margin = 8f
         val L = GameLayoutMath.compute(1440f, 5000f, margin)
-        assertEquals(1440f - 2f * margin, L.field.width, 1.5f)
-        assertEquals(0f, L.group.y, 1f)
+        assertEquals((1440f - 2f * margin) * GameLayoutMath.FIELD_SCALE, L.field.width, 1.5f)
+        assertEquals(L.field.x, 1440f - L.field.right, 1f)
+        assertTrue("small band above the group", L.group.y < 0.08f * L.group.height)
         assertTrue("leftover space is below the field", L.group.bottom < 5000f - 100f)
     }
 
@@ -161,10 +165,11 @@ class GameLayoutHudAndMarginTest {
     }
 
     @Test
-    fun squareWindowIsCenteredHorizontallyAndTopAligned() {
+    fun squareWindowIsCenteredHorizontallyAndNearTheTop() {
         val L = GameLayoutMath.compute(1000f, 1000f)
+        val ref = GameLayoutMath.unscaled(1000f, 1000f)
         assertEquals((1000f - L.group.width) / 2f, L.group.x, 1f)
-        assertEquals(0f, L.group.y, 1f)
+        assertEquals((ref.group.height - L.group.height) / 2f, L.group.y, 1f)
         assertEquals(0.5, (L.field.width / L.field.height).toDouble(), 1e-4)
     }
 }
