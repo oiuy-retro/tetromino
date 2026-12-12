@@ -17,6 +17,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
+import com.oiuy.tetromino.ui.fx.HapticScheduler
+import com.oiuy.tetromino.ui.fx.Haptics
+import com.oiuy.tetromino.ui.fx.ScorePopups
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -73,6 +83,10 @@ fun GameScreen(
     var frameClock by remember { mutableIntStateOf(0) }
     // Far-background scene. Kept across restarts; only advanced while the game is not paused.
     val scene = remember { BackgroundScene() }
+    val popups = remember(gameId) { ScorePopups() }
+    val context = LocalContext.current
+    val haptics = remember { Haptics(context.applicationContext) }
+    val hapticPlan = remember(gameId) { HapticScheduler() }
 
     LaunchedEffect(game, frameClock) {
         var last = -1L
@@ -82,8 +96,20 @@ fun GameScreen(
                 val dt = if (last >= 0) ((now - last) / 1e9).coerceAtMost(0.1) else 0.0
                 if (last >= 0) game.tick(dt)
                 last = now
-                game.events.drain { scene.onEvent(it) }
-                if (game.state != GameState.PAUSED) scene.advance(dt)
+                val clock = now / 1e9
+                game.events.drain {
+                    scene.onEvent(it)
+                    popups.onEvent(it)
+                    hapticPlan.onEvent(it, clock)
+                }
+                if (game.state == GameState.PAUSED) {
+                    hapticPlan.cancel()
+                } else {
+                    scene.setParallaxTarget(parallaxFor(game))
+                    scene.advance(dt)
+                    popups.advance(dt)
+                    hapticPlan.due(clock) { haptics.play(it) }
+                }
                 frame++
             }
             if (game.state == GameState.OVER && !savedOver) {
@@ -120,7 +146,16 @@ fun GameScreen(
         isGrounded = { game.isGrounded() },
         onSkipGameOver = { game.skipGameOverAnimation(); frame++ },
         scene = scene,
+        popups = popups,
     )
+}
+
+/** -1..1 from the active piece's middle column, for the background's sideways parallax. */
+private fun parallaxFor(game: Game): Float {
+    val cur = game.current ?: return 0f
+    val cells = cur.cells()
+    val mid = (cells.minOf { it.x } + cells.maxOf { it.x } + 1) / 2f
+    return (mid / Game.WIDTH) * 2f - 1f
 }
 
 /**
@@ -154,6 +189,7 @@ private fun GameScaffold(
     isGrounded: () -> Boolean,
     onSkipGameOver: () -> Unit,
     scene: BackgroundScene? = null,
+    popups: ScorePopups? = null,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Far background first, so the playfield, previews and HUD draw over it.
@@ -169,6 +205,15 @@ private fun GameScaffold(
         val playH = (constraints.maxHeight - typo.hudHeightPx).coerceAtLeast(1f)
         val layout = GameLayoutMath.compute(screenW, playH, marginPx)
         val fieldOriginY = typo.hudHeightPx + layout.field.y
+
+        // The playfield floats above the far plane: a soft shadow falls on the background
+        // around and below it (never under the see-through field itself).
+        Canvas(Modifier.fillMaxSize()) {
+            frame
+            if (game.gameOverEffect == null) {
+                drawFieldShadow(layout.field.x, fieldOriginY, layout.field.width, layout.field.height, layout.cell)
+            }
+        }
 
         Column(Modifier.fillMaxSize()) {
             // The HUD band is opaque so the background (and its rainbow wave) never sits behind the numbers.
@@ -225,6 +270,9 @@ private fun GameScaffold(
             frame
             game.lineClearEffect?.let { drawFlyingBlocks(it, Offset(layout.field.x, fieldOriginY), layout.cell) }
             game.gameOverEffect?.let { drawFallingGameOver(it, Offset(layout.field.x, fieldOriginY), layout.cell) }
+        }
+        if (popups != null && popups.items.isNotEmpty()) {
+            ScorePopupLayer(popups, frame, layout.field.x, fieldOriginY, layout.cell)
         }
         when (game.state) {
             GameState.PAUSED -> Overlay {
@@ -488,6 +536,87 @@ private fun GameOverLayer(
     }
 }
 
+/** Playfield tint: dark enough to read the pieces, light enough to see the background. */
+private val FieldTint = Color(0x59181822)
+private val GridLine = Color(0x1FFFFFFF)
+
+/** Soft shadow the playfield casts down onto the far background, drawn outside the field only. */
+private fun DrawScope.drawFieldShadow(x: Float, y: Float, w: Float, h: Float, cell: Float) {
+    val drop = cell * 0.55f
+    clipRect(x, y, x + w, y + h, clipOp = ClipOp.Difference) {
+        for (k in 1..6) {
+            val spread = cell * 0.18f * k
+            drawRoundRect(
+                Color.Black.copy(alpha = 0.075f),
+                topLeft = Offset(x - spread + drop * 0.25f, y - spread + drop),
+                size = Size(w + spread * 2f, h + spread * 2f),
+                cornerRadius = CornerRadius(spread, spread),
+            )
+        }
+    }
+}
+
+/** Score and clear-name popups over the playfield. They may spill past its edges. */
+@Composable
+private fun ScorePopupLayer(popups: ScorePopups, frame: Long, fieldX: Float, fieldY: Float, cell: Float) {
+    frame
+    val density = LocalDensity.current
+    val fontScale = density.fontScale.coerceAtLeast(0.5f)
+    fun sp(px: Float) = pxToUnscaledSp(px, density.density, fontScale)
+    val shadow = Shadow(Color(0xCC000000), Offset(0f, cell * 0.06f), blurRadius = cell * 0.18f)
+    Box(Modifier.fillMaxSize()) {
+        for (p in popups.items) {
+            val pose = ScorePopups.pose(p)
+            if (pose.alpha <= 0.01f || pose.scale <= 0.01f) continue
+            val cx = fieldX + (pose.centerX + pose.shakeX) * cell
+            val cy = fieldY + (Game.VISIBLE_HEIGHT - pose.centerRow - pose.shakeY) * cell
+            val hot = ((p.strength - 1f) / 3f).coerceIn(0f, 1f)
+            val titleColor = lerp(Color(0xFFFFE082), Color(0xFFFF6E40), hot)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                        layout(constraints.maxWidth, constraints.maxHeight) {
+                            placeable.place(
+                                (cx - placeable.width / 2f).roundToInt(),
+                                (cy - placeable.height / 2f).roundToInt(),
+                            )
+                        }
+                    }
+                    .graphicsLayer {
+                        scaleX = pose.scale
+                        scaleY = pose.scale
+                        rotationZ = pose.rotationDeg
+                        alpha = pose.alpha
+                    },
+            ) {
+                if (p.title.isNotEmpty()) {
+                    PopupText(p.title, titleColor, sp(cell * 0.82f), FontWeight.ExtraBold, shadow)
+                }
+                for (extra in p.extras) {
+                    PopupText(extra, Color(0xFF80DEEA), sp(cell * 0.52f), FontWeight.Bold, shadow)
+                }
+                PopupText(p.points, Color.White, sp(cell * 0.72f), FontWeight.Bold, shadow)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PopupText(text: String, color: Color, size: TextUnit, weight: FontWeight, shadow: Shadow) {
+    Text(
+        text,
+        color = color,
+        fontSize = size,
+        fontWeight = weight,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Visible,
+        style = tightTextStyle(size).copy(shadow = shadow),
+    )
+}
+
 private fun DrawScope.drawCell(topLeft: Offset, cell: Float, color: Color, ghost: Boolean = false) {
     if (ghost) {
         drawRect(color.copy(alpha = 0.25f), topLeft + Offset(1f, 1f), Size(cell - 2f, cell - 2f))
@@ -500,9 +629,10 @@ private fun DrawScope.drawCell(topLeft: Offset, cell: Float, color: Color, ghost
 
 private fun DrawScope.drawBoard(game: Game) {
     val cell = size.width / Game.WIDTH
-    drawRect(Color(0xFF181822))
-    for (x in 1 until Game.WIDTH) drawLine(Color(0xFF24242E), Offset(x * cell, 0f), Offset(x * cell, size.height))
-    for (y in 1 until Game.VISIBLE_HEIGHT) drawLine(Color(0xFF24242E), Offset(0f, y * cell), Offset(size.width, y * cell))
+    // See-through, so the far background shows under the stack.
+    drawRect(FieldTint)
+    for (x in 1 until Game.WIDTH) drawLine(GridLine, Offset(x * cell, 0f), Offset(x * cell, size.height))
+    for (y in 1 until Game.VISIBLE_HEIGHT) drawLine(GridLine, Offset(0f, y * cell), Offset(size.width, y * cell))
     fun pos(x: Float, y: Float) = Offset(x * cell, (Game.VISIBLE_HEIGHT - 1 - y) * cell)
     fun pos(x: Int, y: Int) = pos(x.toFloat(), y.toFloat())
     if (game.gameOverEffect != null) {
@@ -517,9 +647,11 @@ private fun DrawScope.drawBoard(game: Game) {
     if (over != null) {
         for (drop in over.drops) {
             if (over.hasStarted(drop)) continue
+            val flash = over.mergeFlash(drop)
             for (c in drop.section.cells) {
                 if (c.y < Game.VISIBLE_HEIGHT && c.y >= 0) {
-                    drawCell(pos(c.x, c.y), cell, drop.section.type.color())
+                    val color = drop.section.typeAt(c).color()
+                    drawCell(pos(c.x, c.y), cell, if (flash > 0f) lerp(color, Color.White, 0.55f * flash) else color)
                 }
             }
         }
@@ -561,7 +693,15 @@ private fun DrawScope.drawBoard(game: Game) {
     if (game.state != GameState.OVER) {
         game.ghost()?.let { g -> for (c in g.cells()) if (c.y < Game.VISIBLE_HEIGHT) drawCell(pos(c.x, c.y), cell, cur.type.color(), ghost = true) }
     }
-    for (c in cur.cells()) if (c.y < Game.VISIBLE_HEIGHT) drawCell(pos(c.x, c.y), cell, cur.type.color())
+    // During the first-slide grace the piece glides down toward the next row (presentation only).
+    // Clip to the field so a cell easing out of the hidden rows does not draw above the board.
+    val glide = game.graceGlide.toFloat()
+    clipRect(0f, 0f, size.width, size.height) {
+        for (c in cur.cells()) {
+            val y = c.y - glide
+            if (y < Game.VISIBLE_HEIGHT) drawCell(pos(c.x.toFloat(), y), cell, cur.type.color())
+        }
+    }
 }
 
 /** Faint vertical smear of a hard-dropped piece, clipped to the visible field. */
@@ -602,8 +742,8 @@ private fun DrawScope.drawFallingGameOver(effect: GameOverEffect, fieldOrigin: O
     clipRect(clip.x, clip.y, clip.right, clip.bottom) {
         for (drop in effect.drops) {
             if (!effect.hasStarted(drop)) continue
-            val color = drop.section.type.color()
             for (c in drop.section.cells) {
+                val color = drop.section.typeAt(c).color()
                 val y = effect.visualY(c, drop).toFloat()
                 val topLeft = Offset(
                     fieldOrigin.x + c.x * cell,

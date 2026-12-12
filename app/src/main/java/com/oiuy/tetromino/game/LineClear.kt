@@ -39,6 +39,10 @@ data class LineClearEffect(
     val settling: List<SettlingBlock>,
     val frozenBoard: Array<Array<PieceType?>>,
     var elapsed: Double = 0.0,
+    /** Scoring of the lock that caused this clear, for popups and haptics. */
+    val result: ClearResult? = null,
+    /** Middle of the cleared rows in board rows (y-up). */
+    val centerRow: Double = 10.0,
 ) {
     /** 0 before this column has started, 1 when its fall is finished. */
     fun fallProgress(block: FallingBlock): Double {

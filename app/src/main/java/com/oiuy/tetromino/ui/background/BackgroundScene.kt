@@ -1,5 +1,6 @@
 package com.oiuy.tetromino.ui.background
 
+import com.oiuy.tetromino.game.ClearStrength
 import com.oiuy.tetromino.game.GameEvent
 import kotlin.math.PI
 import kotlin.math.exp
@@ -46,11 +47,25 @@ object RotationImpulse {
         return if (clockwise) v else -v
     }
 
+    /**
+     * Extra turn for a bigger clear: 1 for a plain clear of that many lines, up to 3 for
+     * long combos, back-to-backs, T-spins and perfect clears.
+     */
+    fun boost(lines: Int, strength: Float): Double =
+        (1.0 + 0.55 * (strength - ClearStrength.forLines(lines))).coerceIn(1.0, 3.0)
+
+    /**
+     * How much longer the spin lasts: 1 for a single, growing with [strength]. The decay
+     * rate is divided by this, so a Tetris or a long combo keeps turning noticeably longer.
+     */
+    fun lengthScale(strength: Float): Double = (1.0 + 0.3 * (strength - 1f)).coerceIn(1.0, 2.5)
+
     /** Degrees turned during [dt] seconds by a spin of [velocity], with exact integration. */
-    fun turned(velocity: Double, dt: Double): Double = velocity * (1.0 - exp(-DECAY * dt)) / DECAY
+    fun turned(velocity: Double, dt: Double, decay: Double = DECAY): Double =
+        velocity * (1.0 - exp(-decay * dt)) / decay
 
     /** Spin left after [dt] seconds. */
-    fun decayed(velocity: Double, dt: Double): Double = velocity * exp(-DECAY * dt)
+    fun decayed(velocity: Double, dt: Double, decay: Double = DECAY): Double = velocity * exp(-decay * dt)
 }
 
 /**
@@ -68,6 +83,24 @@ object WaveTiming {
     /** Peak brightness of the wave (0..1): very bright for every clear, full for a Tetris. */
     fun intensity(lines: Int): Float = 0.85f + 0.05f * (lines.coerceIn(1, 4) - 1)
 
+    /** Sweep length for a clear of [strength]: about 1 s for a single, up to 2.4 s for huge combos. */
+    fun durationFor(strength: Float): Double = (0.8 + 0.26 * strength).coerceIn(0.9, 2.4)
+
+    /** Brightness for [strength]: rises to full by a Tetris. */
+    fun intensityFor(strength: Float): Float = (0.8f + 0.08f * strength).coerceIn(0.85f, 1f)
+
+    /** Band height (fraction of the screen) for [strength]: taller bands for bigger clears. */
+    fun bandFractionFor(strength: Float): Float = (0.34f + 0.07f * strength).coerceIn(0.4f, 0.75f)
+
+    /** Glow edge width multiplier for [strength]. */
+    fun glowFor(strength: Float): Float = (0.8f + 0.45f * strength).coerceIn(1f, 3.5f)
+
+    /** Extra trailing waves after the first: none for small clears, up to 2 for huge ones. */
+    fun echoes(strength: Float): Int = ((strength - 2f) / 1.4f).toInt().coerceIn(0, 2)
+
+    /** Delay in seconds between a wave and its echo. */
+    const val ECHO_DELAY = 0.2
+
     /** Eased 0..1 travel progress (gentle start and finish). */
     fun progress(elapsed: Double, duration: Double): Double {
         if (duration <= 0.0) return 1.0
@@ -78,8 +111,8 @@ object WaveTiming {
     }
 
     /** Y of the band center in pixels for a screen [height]. Starts below the screen, ends above it. */
-    fun bandCenterY(elapsed: Double, duration: Double, height: Float): Float {
-        val band = BAND_FRACTION * height
+    fun bandCenterY(elapsed: Double, duration: Double, height: Float, bandFraction: Float = BAND_FRACTION): Float {
+        val band = bandFraction * height
         val p = progress(elapsed, duration).toFloat()
         return height + band / 2f - p * (height + band)
     }
@@ -130,6 +163,21 @@ class BackgroundScene(
     /** Current rotation in degrees and spin in degrees per second. */
     val rotation = DoubleArray(count)
     val spin = DoubleArray(count)
+    /** Per-shape spin decay rate; lower after big clears so the spin lasts longer. */
+    val spinDecay = DoubleArray(count) { RotationImpulse.DECAY }
+
+    /**
+     * Camera push toward the playfield on clears (a brief zoom of the far plane), 0 at rest.
+     * Far shapes move less than near ones, which reads as depth.
+     */
+    var push = 0.0
+        private set
+    private var pushVelocity = 0.0
+
+    /** Smoothed sideways parallax, -1..1, following the active piece across the board. */
+    var parallax = 0f
+        private set
+    private var parallaxTarget = 0f
 
     /** Seconds of unpaused scene time. */
     var time = 0.0
@@ -139,21 +187,19 @@ class BackgroundScene(
     val waveElapsed = DoubleArray(MAX_WAVES)
     val waveDuration = DoubleArray(MAX_WAVES)
     val waveLines = IntArray(MAX_WAVES)
+    val waveStrength = FloatArray(MAX_WAVES)
     val waveActive = BooleanArray(MAX_WAVES)
 
     init {
         val order = (0 until count).map { rng.nextFloat() * 0.65f + 0.35f }.sorted()
         val all = ShapeKind.entries
         kinds = Array(count) { all[rng.nextInt(all.size)] }
+        val spots = Placement.spread(count, rng)
         for (i in 0 until count) {
             depth[i] = order[i]
-            // Most shapes sit toward the sides and bottom so they peek out around the playfield.
-            x[i] = if (rng.nextFloat() < 0.6f) {
-                if (rng.nextBoolean()) rng.nextFloat() * 0.18f else 0.82f + rng.nextFloat() * 0.18f
-            } else {
-                rng.nextFloat()
-            }
-            y[i] = rng.nextFloat()
+            // Spread evenly over the whole screen; the see-through playfield shows the middle ones.
+            x[i] = spots[i].first
+            y[i] = spots[i].second
             radius[i] = 0.09f + rng.nextFloat() * 0.15f
             hue[i] = rng.nextFloat() * 360f
             pulsePeriod[i] = 3f + rng.nextFloat() * 5f
@@ -169,8 +215,20 @@ class BackgroundScene(
         1f + pulseAmp[i] * sin((2.0 * PI * time / pulsePeriod[i] + pulsePhase[i]).toFloat())
 
     /** Small slow drift in screen fractions; nearer shapes drift more (parallax). */
-    fun driftX(i: Int): Float = DRIFT * depth[i] * sin((time * 0.11 + driftPhase[i]).toFloat())
+    fun driftX(i: Int): Float =
+        DRIFT * depth[i] * sin((time * 0.11 + driftPhase[i]).toFloat()) - PARALLAX * depth[i] * parallax
     fun driftY(i: Int): Float = DRIFT * 0.6f * depth[i] * sin((time * 0.07 + driftPhase[i] * 1.3).toFloat())
+
+    /** Zoom of shape [i] from the camera push: near shapes grow more than far ones. */
+    fun pushScale(i: Int): Float = 1f + (PUSH_ZOOM * push * (0.35 + 0.65 * depth[i])).toFloat()
+
+    /**
+     * Where the active piece is, -1 (left edge) .. 1 (right edge); the far plane slides the
+     * other way a little, so the playfield seems to float above it.
+     */
+    fun setParallaxTarget(target: Float) {
+        parallaxTarget = target.coerceIn(-1f, 1f)
+    }
 
     /** Advance by [dt] seconds of unpaused time. */
     fun advance(dt: Double) {
@@ -179,11 +237,20 @@ class BackgroundScene(
         for (i in 0 until count) {
             val v = spin[i]
             if (v != 0.0) {
-                rotation[i] = (rotation[i] + RotationImpulse.turned(v, dt)) % 360.0
-                val next = RotationImpulse.decayed(v, dt)
+                val k = spinDecay[i]
+                rotation[i] = (rotation[i] + RotationImpulse.turned(v, dt, k)) % 360.0
+                val next = RotationImpulse.decayed(v, dt, k)
                 spin[i] = if (kotlin.math.abs(next) < 0.05) 0.0 else next
             }
         }
+        // Damped spring back to rest for the camera push.
+        val stiffness = 60.0
+        val damping = 11.0
+        pushVelocity += (-stiffness * push - damping * pushVelocity) * dt
+        push += pushVelocity * dt
+        if (kotlin.math.abs(push) < 1e-4 && kotlin.math.abs(pushVelocity) < 1e-3) { push = 0.0; pushVelocity = 0.0 }
+        val follow = 1.0 - exp(-4.0 * dt)
+        parallax += ((parallaxTarget - parallax) * follow).toFloat()
         for (w in 0 until MAX_WAVES) {
             if (!waveActive[w]) continue
             waveElapsed[w] += dt
@@ -194,20 +261,30 @@ class BackgroundScene(
     /** React to a game event. New reactions for new event kinds go here. */
     fun onEvent(event: GameEvent) {
         when (event) {
-            is GameEvent.LinesCleared -> onLinesCleared(event.lines)
+            is GameEvent.LinesCleared -> onLinesCleared(event.lines, event.strength)
+            else -> {}
         }
     }
 
-    private fun onLinesCleared(lines: Int) {
+    private fun onLinesCleared(lines: Int, strength: Float) {
         if (lines <= 0) return
+        val boost = RotationImpulse.boost(lines, strength)
+        val length = RotationImpulse.lengthScale(strength)
+        val decay = RotationImpulse.DECAY / length
         for (i in 0 until count) {
-            val v = RotationImpulse.initialVelocity(lines, rng.nextBoolean(), rng.nextDouble())
-            spin[i] += v * (0.75 + 0.25 * depth[i])
+            // Same total turn at the new (slower) decay: v0 = total * decay.
+            val v = RotationImpulse.initialVelocity(lines, rng.nextBoolean(), rng.nextDouble()) / length
+            spin[i] += v * boost * (0.75 + 0.25 * depth[i])
+            spinDecay[i] = decay
         }
-        startWave(lines)
+        pushVelocity += PUSH_KICK * (0.6 + 0.4 * strength)
+        startWave(lines, strength, delay = 0.0)
+        for (e in 1..WaveTiming.echoes(strength)) {
+            startWave(lines, strength * (1f - 0.18f * e), delay = WaveTiming.ECHO_DELAY * e)
+        }
     }
 
-    private fun startWave(lines: Int) {
+    private fun startWave(lines: Int, strength: Float = ClearStrength.forLines(lines), delay: Double = 0.0) {
         var slot = -1
         for (w in 0 until MAX_WAVES) if (!waveActive[w]) { slot = w; break }
         if (slot < 0) {
@@ -216,9 +293,11 @@ class BackgroundScene(
             for (w in 1 until MAX_WAVES) if (waveElapsed[w] > waveElapsed[slot]) slot = w
         }
         waveActive[slot] = true
-        waveElapsed[slot] = 0.0
-        waveDuration[slot] = WaveTiming.duration(lines)
+        // A delayed echo starts with negative elapsed time; it is invisible until it reaches 0.
+        waveElapsed[slot] = -delay
+        waveDuration[slot] = WaveTiming.durationFor(strength)
         waveLines[slot] = lines
+        waveStrength[slot] = strength
     }
 
     val activeWaves: Int get() = waveActive.count { it }
@@ -229,5 +308,47 @@ class BackgroundScene(
         const val MAX_WAVES = 3
         /** Maximum drift in screen fractions for the nearest shapes. */
         const val DRIFT = 0.025f
+        /** Sideways parallax in screen fractions for the nearest shapes at full offset. */
+        const val PARALLAX = 0.035f
+        /** Zoom of the nearest shapes per unit of push. */
+        const val PUSH_ZOOM = 0.06
+        /** Push velocity added by a clear of strength 1. */
+        const val PUSH_KICK = 6.0
+    }
+}
+
+/** Even, natural-looking placement of the background shapes. */
+object Placement {
+    /** Screen height over width assumed for spacing (most phones are about this tall in portrait). */
+    const val ASPECT = 1.9f
+    const val CANDIDATES = 24
+
+    /**
+     * Best-candidate sampling: each new shape takes, out of [CANDIDATES] random spots, the
+     * one farthest from the shapes already placed. That spreads them evenly with no grid
+     * look. Positions are screen fractions in 0.06..0.94 so shapes are not cut in half.
+     */
+    fun spread(count: Int, rng: Random): List<Pair<Float, Float>> {
+        val out = ArrayList<Pair<Float, Float>>(count)
+        repeat(count) {
+            var best = 0f to 0f
+            var bestD = -1f
+            repeat(CANDIDATES) {
+                val cx = 0.06f + rng.nextFloat() * 0.88f
+                val cy = 0.06f + rng.nextFloat() * 0.88f
+                var d = Float.MAX_VALUE
+                for ((px, py) in out) d = minOf(d, distance(cx, cy, px, py))
+                if (d > bestD) { bestD = d; best = cx to cy }
+            }
+            out += best
+        }
+        return out
+    }
+
+    /** Distance in screen-width units, so vertical gaps count for their real size. */
+    fun distance(ax: Float, ay: Float, bx: Float, by: Float): Float {
+        val dx = ax - bx
+        val dy = (ay - by) * ASPECT
+        return kotlin.math.sqrt(dx * dx + dy * dy)
     }
 }

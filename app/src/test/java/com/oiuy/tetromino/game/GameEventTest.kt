@@ -15,7 +15,13 @@ class GameEventTest {
         // Still sliding: the clear (and the background reaction) waits for the landing.
         assertTrue(drained(g).isEmpty())
         g.flushHardDropSlide()
-        assertEquals(listOf<GameEvent>(GameEvent.LinesCleared(4)), drained(g))
+        val events = drained(g)
+        assertEquals(2, events.size)
+        assertEquals(GameEvent.HardDropLanded(16), events[0])
+        val clear = events[1] as GameEvent.LinesCleared
+        assertEquals(4, clear.lines)
+        assertEquals(4, clear.result!!.lines)
+        assertEquals(2.0, clear.centerRow, 1e-9) // rows 0..3, middle at 1.5 + 0.5
         assertTrue("drain empties the queue", drained(g).isEmpty())
     }
 
@@ -25,14 +31,61 @@ class GameEventTest {
         for (y in 1..2) g.fillRow(y, 9)
         g.debugSetCurrent(verticalI(9))
         g.hardDrop(); g.flushHardDropSlide()
-        assertEquals(listOf<GameEvent>(GameEvent.LinesCleared(2)), drained(g))
+        val clears = drained(g).filterIsInstance<GameEvent.LinesCleared>()
+        assertEquals(listOf(2), clears.map { it.lines })
     }
 
-    @Test fun aDropWithoutAClearEmitsNothing() {
+    @Test fun aDropWithoutAClearOnlyReportsTheLanding() {
         val g = newGame(1, 1); g.clearBoard()
         g.debugSetCurrent(verticalI(4))
-        g.hardDrop(); g.flushHardDropSlide()
-        assertTrue(drained(g).isEmpty())
+        drained(g)
+        g.hardDrop()
+        assertTrue("no landing until the slide ends", drained(g).isEmpty())
+        g.flushHardDropSlide()
+        val events = drained(g)
+        assertEquals(1, events.size)
+        assertTrue(events[0] is GameEvent.HardDropLanded)
+    }
+
+    @Test fun aHardDropThatIsAlreadyDownLandsAtOnce() {
+        val g = newGame(1, 1); g.clearBoard()
+        g.debugSetCurrent(verticalI(4, top = 2)) // cells in rows 0..3, already down
+        drained(g)
+        g.hardDrop()
+        assertEquals(listOf<GameEvent>(GameEvent.HardDropLanded(0)), drained(g))
+    }
+
+    @Test fun aSuccessfulRotateIsReported() {
+        val g = newGame(1, 1); g.clearBoard()
+        g.debugSetCurrent(ActivePiece(PieceType.T, Rotation.SPAWN, 3, 10))
+        drained(g)
+        assertTrue(g.rotateCw())
+        assertEquals(listOf<GameEvent>(GameEvent.Rotated), drained(g))
+    }
+
+    @Test fun clearStrengthGrowsWithLinesCombosAndBonuses() {
+        val single = ClearStrength.forLines(1)
+        val tetris = ClearStrength.forLines(4)
+        assertEquals(1f, single, 1e-6f)
+        assertTrue(tetris > ClearStrength.forLines(3))
+        val combo = ClearStrength.of(ClearResult(1, TSpin.NONE, false, 4, false, 0))
+        assertTrue(combo > single)
+        val big = ClearStrength.of(ClearResult(4, TSpin.NONE, true, 3, false, 0))
+        assertTrue(big > tetris)
+        assertTrue(ClearStrength.of(ClearResult(4, TSpin.FULL, true, 30, true, 0)) <= ClearStrength.MAX)
+    }
+
+    @Test fun clearNamesAreReadable() {
+        assertEquals("TETRIS", ClearNames.title(ClearResult(4, TSpin.NONE, false, 0, false, 0)))
+        assertEquals("T-SPIN DOUBLE", ClearNames.title(ClearResult(2, TSpin.FULL, false, 0, false, 0)))
+        assertEquals("MINI T-SPIN", ClearNames.title(ClearResult(0, TSpin.MINI, false, 0, false, 0)))
+        assertEquals(
+            listOf("PERFECT CLEAR", "BACK-TO-BACK", "2 COMBO"),
+            ClearNames.extras(ClearResult(4, TSpin.NONE, true, 2, true, 0)),
+        )
+        assertEquals("+1,200", ClearNames.points(1200))
+        assertEquals("+100", ClearNames.points(100))
+        assertEquals("+1,000,000", ClearNames.points(1_000_000))
     }
 
     @Test fun theQueueIsBoundedAndKeepsTheNewest() {

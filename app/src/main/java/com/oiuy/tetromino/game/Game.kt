@@ -30,7 +30,7 @@ class Game(
          */
         const val FIRST_SLIDE_DWELL = 2.0
         /** The extra time from [FIRST_SLIDE_DWELL] is never shorter than this, so it stays noticeable at high levels. */
-        const val FIRST_SLIDE_GRACE_FLOOR = 0.25
+        const val FIRST_SLIDE_GRACE_FLOOR = 0.5
         /** A rotate entered this many seconds before the next piece spawns is applied on spawn (IRS-style). */
         const val IRS_BUFFER = 0.12
 
@@ -88,6 +88,11 @@ class Game(
     private var lowestY = Int.MAX_VALUE
     /** True until the current piece's first successful sideways move. */
     private var firstSlideAvailable = true
+    /**
+     * Value of [gravityTimer] right after the first-slide grace was applied, while the piece is
+     * still on that row; null otherwise. Drives the presentation-only [graceGlide].
+     */
+    private var graceGlideStart: Double? = null
     private var touchedGround = false
     private var lastMoveWasRotation = false
     private var lastKickIndex = 0
@@ -137,6 +142,24 @@ class Game(
     fun displayBoard(): Array<Array<PieceType?>> =
         lineClearEffect?.frozenBoard ?: hardDropBoard ?: board
 
+    /**
+     * Presentation only: how far (0 to 1 of a row) the active piece is drawn below its logical
+     * row while the first-slide grace runs. Instead of sitting still on its row for the extra
+     * time, the piece glides down evenly and reaches the next row exactly when gravity moves it
+     * there. It is 0 when no grace is running, during soft drop, and whenever the row below is
+     * blocked (so a piece is never drawn inside the stack). Collision, locking and scoring always
+     * use the logical row.
+     */
+    val graceGlide: Double
+        get() {
+            val start = graceGlideStart ?: return 0.0
+            val cur = current ?: return 0.0
+            if (softDropping || !fits(cur.moved(0, -1))) return 0.0
+            val span = Scoring.secondsPerRow(level) - start
+            if (span <= 0.0) return 0.0
+            return ((gravityTimer - start) / span).coerceIn(0.0, 1.0)
+        }
+
     init {
         spawn(bag.next())
     }
@@ -184,6 +207,7 @@ class Game(
         lastMoveWasRotation = false
         lastKickIndex = 0
         firstSlideAvailable = true
+        graceGlideStart = null
         softDropping = false
         applyBufferedRotate()
     }
@@ -259,7 +283,8 @@ class Game(
      * Hidden accessibility aid. The first successful sideways move of each piece keeps it on its
      * current row for [FIRST_SLIDE_DWELL] times the normal time per row, by pushing the gravity
      * timer back by one extra row-time, or at least [FIRST_SLIDE_GRACE_FLOOR] seconds. It is used
-     * up even if it has no effect.
+     * up even if it has no effect. While it runs, the piece is drawn gliding down to the next row
+     * (see [graceGlide]).
      *
      * It cannot be used to stall a lock: it only changes the gravity timer, which is irrelevant
      * while the piece rests on something (it is skipped then), and it never touches the lock
@@ -270,6 +295,7 @@ class Game(
         firstSlideAvailable = false
         if (softDropping || isGrounded()) return
         gravityTimer -= firstSlideExtraSeconds(level)
+        graceGlideStart = gravityTimer
     }
 
     fun rotateCw(): Boolean = rotate(true)
@@ -295,6 +321,7 @@ class Game(
                 lastMoveWasRotation = true
                 lastKickIndex = i
                 onPieceMoved()
+                events.push(GameEvent.Rotated)
                 return true
             }
         }
@@ -319,6 +346,7 @@ class Game(
         if (active == softDropping) return
         softDropping = active
         if (active) {
+            graceGlideStart = null
             // Keep any time already waited (so toggling cannot stall the piece) but do not
             // release a burst of rows: at most one row is due immediately.
             gravityTimer = gravityTimer.coerceIn(0.0, softDropInterval())
@@ -335,6 +363,7 @@ class Game(
         while (stepDown()) rows++
         score += 2L * rows
         val slide = if (rows > 0) HardDropTiming.create(start, rows) else null
+        if (slide == null) events.push(GameEvent.HardDropLanded(0))
         lock(slide)
     }
 
@@ -344,6 +373,7 @@ class Game(
         if (!fits(next)) return false
         current = next
         lastMoveWasRotation = false
+        graceGlideStart = null
         if (bottomOf(next) < lowestY) {
             lowestY = bottomOf(next)
             lockResets = 0
@@ -460,6 +490,7 @@ class Game(
 
     private fun onHardDropSlideFinished() {
         hardDropBoard = null
+        hardDropEffect?.let { events.push(GameEvent.HardDropLanded(it.rows)) }
         val held = pendingLineClear
         if (held != null) {
             pendingLineClear = null
@@ -527,6 +558,7 @@ class Game(
         for (c in cur.cells()) board[c.y][c.x] = cur.type
         piecesPlaced++
         current = null
+        graceGlideStart = null
         softDropping = false
         // Lock out: the whole piece locked above the visible playfield.
         if (cur.cells().all { it.y >= VISIBLE_HEIGHT }) {
@@ -547,7 +579,10 @@ class Game(
             applyScore(cleared, tSpin)
             canHold = true
             pendingSpawn = bag.next()
-            val effect = LineClearTiming.create(falling, frozen, cleared)
+            val effect = LineClearTiming.create(falling, frozen, cleared).copy(
+                result = lastClear,
+                centerRow = fullRows.average() + 0.5,
+            )
             if (slide != null) {
                 hardDropEffect = slide
                 hardDropBoard = snapshot
@@ -557,6 +592,10 @@ class Game(
             }
         } else {
             applyScore(0, tSpin)
+            if (tSpin != TSpin.NONE) {
+                val rows = cur.cells().map { it.y }
+                lastClear?.let { events.push(GameEvent.TSpinScored(it, (rows.min() + rows.max()) / 2.0 + 0.5)) }
+            }
             canHold = true
             if (slide != null) {
                 hardDropEffect = slide
@@ -571,7 +610,7 @@ class Game(
     private fun startLineClear(effect: LineClearEffect) {
         lineClearEffect = effect
         entryDelayRemaining = effect.duration
-        events.push(GameEvent.LinesCleared(effect.rowsCleared))
+        events.push(GameEvent.LinesCleared(effect.rowsCleared, effect.result, effect.centerRow))
     }
 
     private fun finishEntryDelay() {
@@ -649,7 +688,7 @@ class Game(
     /** Replace the active piece (tests only). */
     internal fun debugSetCurrent(p: ActivePiece, rotated: Boolean = false, kick: Int = 0) {
         current = p; lastMoveWasRotation = rotated; lastKickIndex = kick; lockResets = 0; lowestY = bottomOf(p); lockTimer = 0.0; touchedGround = false
-        firstSlideAvailable = true; gravityTimer = 0.0
+        firstSlideAvailable = true; gravityTimer = 0.0; graceGlideStart = null
         cancelEntryDelay()
     }
     internal fun debugSetLevel(l: Int) { level = l }

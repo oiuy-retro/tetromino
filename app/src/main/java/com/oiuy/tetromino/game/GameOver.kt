@@ -3,18 +3,36 @@ package com.oiuy.tetromino.game
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** A 4-connected group of same-colour cells in the locked stack at game over. */
+/**
+ * A group of cells that leaves the board together at game over. It starts as a 4-connected
+ * group of same-colour cells. When sections lock each other in place, they are merged into
+ * one section that keeps each cell's own colour ([cellTypes]) and falls as a unit.
+ */
 data class GameOverSection(
     val id: Int,
     val type: PieceType,
     val cells: List<Cell>,
+    /** Per-cell colours of a merged section. Empty for a plain single-colour section. */
+    val cellTypes: Map<Cell, PieceType> = emptyMap(),
+    /** How many original colour sections were merged into this one (1 = not merged). */
+    val mergedCount: Int = 1,
 ) {
+    val merged: Boolean get() = mergedCount > 1
+
+    /** Colour of [cell]: its own colour in a merged section, otherwise [type]. */
+    fun typeAt(cell: Cell): PieceType = cellTypes[cell] ?: type
+
     val leftmost: Int get() = cells.minOf { it.x }
     val bottom: Int get() = cells.minOf { it.y }
     val top: Int get() = cells.maxOf { it.y }
 }
 
-enum class GameOverDropKind { FALL, FAILSAFE }
+enum class GameOverDropKind {
+    /** A single colour section falling on its own. */
+    FALL,
+    /** Sections that were stuck on each other, merged and falling together. */
+    MERGED,
+}
 
 /** One section scheduled to leave the board, starting at [startTime] seconds. */
 data class GameOverDrop(
@@ -24,18 +42,19 @@ data class GameOverDrop(
 )
 
 /**
- * One step of the collapse: a normal single-section drop, or the failsafe
- * remainder that drops together because nothing could fall.
+ * One step of the collapse: the one section that falls next. [merged] is true when it was
+ * built by merging sections that were stuck on each other.
  */
 data class GameOverStep(
     val sections: List<GameOverSection>,
-    val failsafe: Boolean,
+    val merged: Boolean,
 )
 
 /**
  * Presentation-only game-over animation. The floor is gone; sections fall off the
  * bottom with gravity-like acceleration, one at a time from left to right, waiting
- * when another remaining section blocks the path under them.
+ * when another remaining section blocks the path under them. Sections that are stuck
+ * on each other are merged, flash briefly, and then fall together.
  *
  * [elapsed] is advanced by [Game.tick] while the game is over and not frozen
  * (pause or background), and a tap can jump it to [duration].
@@ -46,7 +65,6 @@ data class GameOverEffect(
     val stagger: Double,
     val duration: Double,
     val accel: Double,
-    val failsafeAt: Double? = null,
     var elapsed: Double = 0.0,
 ) {
     val finished: Boolean get() = elapsed >= duration - 1e-12
@@ -78,6 +96,21 @@ data class GameOverEffect(
         return ((elapsed - start) / fade).coerceIn(0.0, 1.0).toFloat()
     }
 
+    /**
+     * 0..1 flash on a merged section during the short beat before it falls, so the
+     * player can see the stuck colours join. 0 for plain sections and outside the beat.
+     */
+    fun mergeFlash(drop: GameOverDrop): Float {
+        if (drop.kind != GameOverDropKind.MERGED) return 0f
+        val beat = GameOverTiming.MERGE_BEAT
+        if (beat <= 0.0) return 0f
+        val into = elapsed - (drop.startTime - beat)
+        if (into <= 0.0 || elapsed >= drop.startTime) return 0f
+        val p = (into / beat).coerceIn(0.0, 1.0)
+        // Rise quickly, hold, then ease off just as the section lets go.
+        return (if (p < 0.3) p / 0.3 else 1.0 - 0.5 * ((p - 0.3) / 0.7)).toFloat()
+    }
+
     fun skip() { elapsed = duration }
 }
 
@@ -92,8 +125,8 @@ object GameOverTiming {
     const val ACCEL = 85.0
     /** A cell is treated as off-screen once its bottom edge reaches this row. */
     const val OFFSCREEN_Y = -10.0
-    /** If nothing can fall, wait this long and then drop the rest together. */
-    const val FAILSAFE_TIMEOUT = 0.35
+    /** Short pause (with a flash) before a merged section falls, so the join is visible. */
+    const val MERGE_BEAT = 0.14
     /** The game-over overlay fades in over this window at the end. */
     const val OVERLAY_FADE = 0.40
 
@@ -112,6 +145,11 @@ object GameOverTiming {
  * The board stores only a colour ([PieceType]) per cell, not a locked-piece id,
  * so sections are same-colour 4-connected regions. Two touching pieces of the
  * same type therefore fall as one section.
+ *
+ * When no section can fall because they hold each other up (for example a T hooked
+ * under a J that is hooked under the T), exactly the sections in that ring are merged
+ * and fall together. A section that merely rests on the ring is not pulled in; it falls
+ * on its own afterwards. So the board never drops all at once.
  */
 object GameOverCollapse {
     private val ORTHO = arrayOf(0 to 1, 0 to -1, 1 to 0, -1 to 0)
@@ -184,20 +222,105 @@ object GameOverCollapse {
         compareBy<GameOverSection> { it.leftmost }.thenBy { it.bottom }
 
     /**
-     * The collapse order. Each normal step is a single section. If at some point
-     * nothing can fall, the leftover is one failsafe step.
+     * Indexes of the sections in [remaining] that section [i] rests on: any other section
+     * with a cell somewhere straight below one of its cells.
+     */
+    fun restsOn(remaining: List<GameOverSection>): List<Set<Int>> {
+        val owner = HashMap<Cell, Int>()
+        for ((i, s) in remaining.withIndex()) for (c in s.cells) owner[c] = i
+        return remaining.mapIndexed { i, s ->
+            val under = HashSet<Int>()
+            for (c in s.cells) for (y in 0 until c.y) {
+                val j = owner[Cell(c.x, y)] ?: continue
+                if (j != i) under += j
+            }
+            under
+        }
+    }
+
+    /**
+     * When nothing can fall: the smallest group of sections that hold each other up and
+     * rest on nothing outside the group (a ring in the "rests on" graph with no way out).
+     * Merged, that group can fall. Ties go to the leftmost group.
+     */
+    fun lockedRing(remaining: List<GameOverSection>): List<GameOverSection> {
+        val edges = restsOn(remaining)
+        val comp = stronglyConnected(edges)
+        val compCount = (comp.maxOrNull() ?: -1) + 1
+        val isSink = BooleanArray(compCount) { true }
+        for (i in edges.indices) for (j in edges[i]) if (comp[i] != comp[j]) isSink[comp[i]] = false
+        val groups = (0 until compCount).filter { isSink[it] }.map { k ->
+            remaining.filterIndexed { i, _ -> comp[i] == k }
+        }
+        return groups.minWithOrNull(
+            compareBy<List<GameOverSection>> { g -> g.minOf { it.leftmost } }.thenBy { g -> g.minOf { it.bottom } },
+        ) ?: remaining
+    }
+
+    /** Tarjan's strongly connected components; returns the component index of each node. */
+    private fun stronglyConnected(edges: List<Set<Int>>): IntArray {
+        val n = edges.size
+        val index = IntArray(n) { -1 }
+        val low = IntArray(n)
+        val onStack = BooleanArray(n)
+        val comp = IntArray(n) { -1 }
+        val stack = ArrayDeque<Int>()
+        var counter = 0
+        var compCount = 0
+        fun visit(v: Int) {
+            index[v] = counter; low[v] = counter; counter++
+            stack.addLast(v); onStack[v] = true
+            for (w in edges[v]) {
+                if (index[w] < 0) { visit(w); low[v] = minOf(low[v], low[w]) }
+                else if (onStack[w]) low[v] = minOf(low[v], index[w])
+            }
+            if (low[v] == index[v]) {
+                while (true) {
+                    val w = stack.removeLast()
+                    onStack[w] = false
+                    comp[w] = compCount
+                    if (w == v) break
+                }
+                compCount++
+            }
+        }
+        for (v in 0 until n) if (index[v] < 0) visit(v)
+        return comp
+    }
+
+    /** Join [a] and [b] into one section that keeps every cell's own colour. */
+    fun merge(a: GameOverSection, b: GameOverSection): GameOverSection {
+        val types = LinkedHashMap<Cell, PieceType>()
+        for (s in listOf(a, b)) for (c in s.cells) types[c] = s.typeAt(c)
+        val cells = types.keys.sortedWith(compareBy({ it.x }, { it.y }))
+        return GameOverSection(
+            id = minOf(a.id, b.id),
+            type = a.type,
+            cells = cells,
+            cellTypes = types,
+            mergedCount = a.mergedCount + b.mergedCount,
+        )
+    }
+
+    /**
+     * The collapse order, one section per step. If at some point nothing can fall, the
+     * sections that hold each other up are merged into one (see [lockedRing]) and the
+     * check is retried, so the rest still falls one section at a time.
      */
     fun dropSequence(sections: List<GameOverSection>): List<GameOverStep> {
         val remaining = sections.toMutableList()
         val sequence = ArrayList<GameOverStep>()
-        while (remaining.isNotEmpty()) {
+        var guard = sections.size * 2 + 4
+        while (remaining.isNotEmpty() && guard-- > 0) {
             val next = nextToFall(remaining)
-            if (next == null) {
-                sequence += GameOverStep(remaining.toList(), failsafe = true)
-                break
+            if (next != null) {
+                sequence += GameOverStep(listOf(next), merged = next.merged)
+                remaining.remove(next)
+                continue
             }
-            sequence += GameOverStep(listOf(next), failsafe = false)
-            remaining.remove(next)
+            val ring = lockedRing(remaining)
+            remaining.removeAll { s -> ring.any { it === s } }
+            remaining += ring.reduce { acc, s -> merge(acc, s) }
         }
         return sequence
     }
@@ -209,32 +332,21 @@ object GameOverCollapse {
 
     fun plan(sections: List<GameOverSection>): GameOverEffect {
         val sequence = dropSequence(sections)
-        val failsafeIndex = sequence.indexOfFirst { it.failsafe }
         val maxFall = sections.maxOfOrNull { GameOverTiming.fallTime(it.top) } ?: 0.0
-        val normalCount = if (failsafeIndex >= 0) failsafeIndex else sequence.size
-        val laterBudget = if (failsafeIndex >= 0) {
-            GameOverTiming.FAILSAFE_TIMEOUT + (
-                sequence[failsafeIndex].sections.maxOfOrNull { GameOverTiming.fallTime(it.top) } ?: maxFall
-            )
-        } else {
-            maxFall
-        }
-        val stagger = staggerFor(normalCount, laterBudget)
+        val beats = sequence.count { it.merged } * GameOverTiming.MERGE_BEAT
+        val stagger = staggerFor(sequence.size, maxFall + beats)
 
         val drops = ArrayList<GameOverDrop>()
         var t = GameOverTiming.FLOOR_DELAY
-        var failsafeAt: Double? = null
-        for (step in sequence) {
-            if (step.failsafe) {
-                t += GameOverTiming.FAILSAFE_TIMEOUT
-                failsafeAt = t
-                for (section in step.sections.sortedWith(dropOrder)) {
-                    drops += GameOverDrop(section, t, GameOverDropKind.FAILSAFE)
-                }
-                break
+        for ((i, step) in sequence.withIndex()) {
+            if (i > 0) t += stagger
+            val section = step.sections.single()
+            if (step.merged) {
+                t += GameOverTiming.MERGE_BEAT
+                drops += GameOverDrop(section, t, GameOverDropKind.MERGED)
+            } else {
+                drops += GameOverDrop(section, t, GameOverDropKind.FALL)
             }
-            drops += GameOverDrop(step.sections.single(), t, GameOverDropKind.FALL)
-            t += stagger
         }
         val lastEnd = drops.maxOfOrNull { it.startTime + GameOverTiming.fallTime(it.section.top) }
             ?: GameOverTiming.FLOOR_DELAY
@@ -245,7 +357,6 @@ object GameOverCollapse {
             stagger = stagger,
             duration = duration,
             accel = GameOverTiming.ACCEL,
-            failsafeAt = failsafeAt,
         )
     }
 
