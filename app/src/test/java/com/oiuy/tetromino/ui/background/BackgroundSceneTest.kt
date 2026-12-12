@@ -10,8 +10,10 @@ class BackgroundSceneTest {
     @Test fun moreLinesGiveABiggerTurn() {
         assertEquals(0.0, RotationImpulse.totalDegrees(0), 0.0)
         for (n in 1..3) assertTrue("n=$n", RotationImpulse.totalDegrees(n + 1) > RotationImpulse.totalDegrees(n))
-        assertEquals(180.0, RotationImpulse.totalDegrees(4), 0.0)
-        assertEquals(180.0, RotationImpulse.totalDegrees(9), 0.0)
+        assertEquals(360.0, RotationImpulse.totalDegrees(4), 0.0)
+        assertEquals(360.0, RotationImpulse.totalDegrees(9), 0.0)
+        // Each clear size turns at least twice as far as the one below it.
+        for (n in 1..3) assertTrue(RotationImpulse.totalDegrees(n + 1) >= 2 * RotationImpulse.totalDegrees(n))
     }
 
     @Test fun directionSetsTheSignAndVariationStaysWithin20Percent() {
@@ -19,8 +21,8 @@ class BackgroundSceneTest {
         assertTrue(RotationImpulse.initialVelocity(2, clockwise = false, variation = 0.5) < 0)
         val lo = RotationImpulse.initialVelocity(1, true, 0.0) / RotationImpulse.DECAY
         val hi = RotationImpulse.initialVelocity(1, true, 1.0) / RotationImpulse.DECAY
-        assertEquals(50.0 * 0.8, lo, 1e-9)
-        assertEquals(50.0 * 1.2, hi, 1e-9)
+        assertEquals(30.0 * 0.8, lo, 1e-9)
+        assertEquals(30.0 * 1.2, hi, 1e-9)
     }
 
     @Test fun theSpinEasesOutAndTurnsTheTotalWhateverTheFrameRate() {
@@ -32,8 +34,8 @@ class BackgroundSceneTest {
                 turned += RotationImpulse.turned(v, dt); v = RotationImpulse.decayed(v, dt); t += dt
                 if (t <= 0.5 + 1e-9) firstHalf = turned
             }
-            assertEquals("dt=$dt", 180.0, turned, 0.5)
-            assertTrue("ease-out: most of the turn happens early (dt=$dt)", firstHalf > 0.7 * 180.0)
+            assertEquals("dt=$dt", 360.0, turned, 1.0)
+            assertTrue("ease-out: most of the turn happens early (dt=$dt)", firstHalf > 0.7 * 360.0)
         }
     }
 
@@ -153,6 +155,28 @@ class BackgroundSceneTest {
         val (comboTurn, comboTime) = totalTurn(comboClear(2, 5))
         assertTrue("turns further ($comboTurn vs $plainTurn)", comboTurn > plainTurn * 1.3)
         assertTrue("spins longer ($comboTime vs $plainTime)", comboTime > plainTime)
+    }
+
+    @Test fun eachClearSizeGetsAClearlyBiggerWave() {
+        val strengths = (1..4).map { com.oiuy.tetromino.game.ClearStrength.forLines(it) }
+        for (i in 1 until 4) {
+            val a = strengths[i - 1]; val b = strengths[i]
+            assertTrue(WaveTiming.durationFor(b) > WaveTiming.durationFor(a) + 0.15)
+            assertTrue(WaveTiming.bandFractionFor(b) > WaveTiming.bandFractionFor(a) + 0.07f)
+            assertTrue(WaveTiming.intensityFor(b) > WaveTiming.intensityFor(a))
+            assertTrue(BackgroundScene.pushKickFor(b) > BackgroundScene.pushKickFor(a) * 1.5)
+        }
+        assertEquals(0, WaveTiming.echoes(strengths[2]))
+        assertEquals(1, WaveTiming.echoes(strengths[3]))
+    }
+
+    @Test fun deeperCombosGetMoreEchoesAndAStrongerPush() {
+        val shallow = comboClear(1, 1).strength
+        val deep = comboClear(1, 6).strength
+        assertTrue(WaveTiming.echoes(deep) > WaveTiming.echoes(shallow))
+        assertTrue(WaveTiming.durationFor(deep) > WaveTiming.durationFor(shallow))
+        assertTrue(BackgroundScene.pushKickFor(deep) > BackgroundScene.pushKickFor(shallow))
+        assertTrue(RotationImpulse.boost(1, deep) > RotationImpulse.boost(1, shallow))
     }
 
     @Test fun combosMakeTheRainbowLongerTallerAndAddEchoes() {
