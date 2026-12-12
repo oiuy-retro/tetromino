@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1 (Unreleased)
+
+- Combines 0.4.0 with the 0.3.1 fix: the game-over collapse plays during normal play again. 0.4.0-pre.1 was built without that fix.
+
 ## 0.4.0 (Unreleased)
 
 - The board (next queue, hold and playfield) is drawn at 88% of the largest size that fits. It stays centered left to right and sits centered in the space the full-size board used, so the background shows around it. The line-clear, game-over and hard-drop animations follow the new size.
