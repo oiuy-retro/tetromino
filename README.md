@@ -63,6 +63,10 @@ Do not commit a keystore, a keystore password, or `keystore.properties`. Those p
 
 The release APK is written under `app/build/outputs/apk/release/`. Keep the keystore and the properties file outside the repository, and never put password values in the project files that are committed.
 
+### Release builds on GitHub
+
+`.github/workflows/release.yml` builds the signed APK on GitHub from four repository secrets: `ANDROID_KEYSTORE_BASE64` (the keystore, base64-encoded), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Pushing a tag such as `v0.4.0` or `v0.4.0-pre.2` runs the unit tests, builds the APK and attaches it with `SHA256SUMS` to a draft release for that tag; the tag must start with `v` and the `versionName`. Running the workflow by hand builds the same APK as a workflow artifact only.
+
 ## Limitations
 
 - The screen is portrait only.

@@ -1,0 +1,125 @@
+name: Signed release build
+
+# Builds a signed release APK.
+# - Push a tag like v0.4.0 or v0.4.0-pre.2: runs the unit tests, builds the APK,
+#   and attaches it with SHA256SUMS to a DRAFT release for that tag. Nothing is
+#   public until you publish the draft yourself.
+# - Run it by hand (Actions > Signed release build > Run workflow): same build,
+#   kept only as a workflow artifact, with no release.
+#
+# Repository secrets it needs (Settings > Secrets and variables > Actions):
+#   ANDROID_KEYSTORE_BASE64   the keystore file, base64-encoded (base64 -w0 my.jks)
+#   ANDROID_KEYSTORE_PASSWORD
+#   ANDROID_KEY_ALIAS
+#   ANDROID_KEY_PASSWORD
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install SDK platform 37 and build-tools 36.0.0
+        run: sdkmanager --install "platforms;android-37" "build-tools;36.0.0" "platform-tools"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Work out version and APK name
+        id: ver
+        run: |
+          version_name=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
+          if [ -z "$version_name" ]; then echo "versionName not found in app/build.gradle.kts"; exit 1; fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tag="$GITHUB_REF_NAME"
+            case "$tag" in
+              "v$version_name"|"v$version_name"-*) ;;
+              *) echo "Tag $tag does not match versionName $version_name"; exit 1 ;;
+            esac
+            label="${tag#v}"
+          else
+            tag=""
+            label="$version_name-$(git rev-parse --short HEAD)"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "apk=tetromino-$label.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Write signing config to a RAM directory
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for v in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then echo "Missing secret ANDROID_$v"; exit 1; fi
+          done
+          umask 077
+          dir=$(mktemp -d /dev/shm/signing.XXXXXX)
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$dir/release.jks"
+          {
+            echo "storeFile=$dir/release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > "$dir/keystore.properties"
+          ln -s "$dir/keystore.properties" keystore.properties
+          echo "SIGNING_DIR=$dir" >> "$GITHUB_ENV"
+
+      - name: Unit tests and signed release build
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+
+      - name: Remove signing config
+        if: always()
+        run: |
+          rm -f keystore.properties
+          if [ -n "$SIGNING_DIR" ]; then rm -rf "$SIGNING_DIR"; fi
+
+      - name: Check the APK is signed and collect it
+        run: |
+          apk=$(ls app/build/outputs/apk/release/*.apk | grep -v unsigned | head -n 1)
+          if [ -z "$apk" ]; then echo "No signed release APK was produced"; ls -R app/build/outputs/apk; exit 1; fi
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
+          mkdir -p dist
+          cp "$apk" "dist/${{ steps.ver.outputs.apk }}"
+          (cd dist && sha256sum "${{ steps.ver.outputs.apk }}" > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.ver.outputs.apk }}
+          path: dist/
+          retention-days: 30
+
+      - name: Attach to a draft release
+        if: steps.ver.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          pre=""
+          case "$TAG" in *-*) pre="--prerelease" ;; esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "A release for $TAG already exists, so it was left alone. The APK is in this run's artifact."
+            exit 0
+          fi
+          gh release create "$TAG" dist/* --draft $pre --title "$TAG" --notes "Signed build of $TAG. See CHANGELOG.md."
