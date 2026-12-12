@@ -19,7 +19,7 @@ android {
         applicationId = "com.oiuy.tetromino"
         minSdk = 26
         targetSdk = 36
-        versionCode = 16
+        versionCode = 18
         versionName = "0.4.0"
     }
 
@@ -49,6 +49,10 @@ android {
     buildFeatures { compose = true }
 
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+
+    testOptions {
+        unitTests { isIncludeAndroidResources = true }
+    }
 }
 
 dependencies {
@@ -64,4 +68,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.androidx.compose.ui.test.manifest)
 }
