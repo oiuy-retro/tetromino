@@ -5,15 +5,12 @@
 - First-slide play aid: the extra time on the row is now at least 500 milliseconds (was 250). Levels 1 to 3 keep one extra row-time, which is already longer; from level 4 up the extra time is 500 milliseconds.
 - While that extra time runs, the piece no longer sits still on its row. It glides down evenly and reaches the next row exactly when gravity moves it there, then falls normally. The glide is only how the piece is drawn: collision, locking, the lock delay, the 15-move limit and scoring still use whole rows. It stops during soft drop, and the piece is drawn on its row whenever the row below is blocked.
 
-<<<<<<< HEAD
 - Game-over drop: when no piece can fall because some pieces hold each other up (for example a T hooked under a J that is hooked under the T), only those pieces are joined, flash briefly, and fall together, each keeping its own colour. Everything else still falls one piece at a time. The whole board no longer drops at once.
 - Score popups: on every line clear and scoring T-spin, the clear's name (for example TETRIS or T-SPIN DOUBLE), any extras (PERFECT CLEAR, BACK-TO-BACK, combo count) and the points pop up over the playfield, drift up and fade. Bigger clears and longer combos make the popup bigger, wobble and shake harder and stay a little longer.
 - Haptics: a light tick on rotate, a firm knock when a hard drop lands, and a stronger pulse on a line clear that gets longer with more lines, bigger combos and higher points. Pulses always have a short gap between them so they never blur together; very fast rotations skip a tick instead of buzzing. Adds the VIBRATE permission (no prompt).
 - The playfield is see-through, so the background shows under the stack, and it casts a soft shadow on the background.
 - Background: shapes are spread evenly over the whole screen. The rainbow sweep and the spin get longer, taller and stronger with bigger clears and combos, and very big ones send one or two extra rainbow waves. For depth, the far plane is darker toward the edges, zooms in a little on each clear (near shapes more than far ones) and slides slightly against the piece as it moves across the board.
 
-=======
->>>>>>> origin/main
 ## 0.4.1 (Unreleased)
 
 - Combines 0.4.0 with the 0.3.1 fix: the game-over collapse plays during normal play again. 0.4.0-pre.1 was built without that fix.
