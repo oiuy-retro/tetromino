@@ -40,6 +40,12 @@ sealed interface GameEvent {
     /** A T-spin that scored without clearing a row. [centerRow] is the piece's middle row. */
     data class TSpinScored(val result: ClearResult, val centerRow: Double) : GameEvent
 
+    /** Versus: a clear sent [rows] garbage rows to the opponent (after cancelling incoming rows). */
+    data class GarbageSent(val rows: Int) : GameEvent
+
+    /** Versus: [rows] garbage rows rose from the bottom of this board. */
+    data class GarbageRisen(val rows: Int) : GameEvent
+
     /** The active piece rotated (including a buffered rotate applied at spawn). */
     data object Rotated : GameEvent
 

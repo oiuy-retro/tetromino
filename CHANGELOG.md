@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Versus CPU: a new mode on the Start screen to play against a computer opponent, with two rules. Classic battle sends grey garbage rows to the other side when you clear lines (Tetris 4, T-spins 2 per line, back-to-back and combo bonuses) and the first to top out loses; your clears cancel garbage that is waiting. Score attack is a 2-minute race on the same pieces, where the higher score wins and topping out loses. Five CPU levels from Rookie to Master, chosen before each match. The CPU plays by the same rules and inputs as you. Its board, level, score and lines show beside yours, garbage waiting for either side shows as a red meter, and the match starts with a 3-second countdown and ends with a result screen with Rematch. Versus games don't change the high score.
+
 ## 0.4.1 (2026-12-13)
 
 - Arcade soundscape redone in the style of a late-90s Japanese arcade puzzle cabinet, whose boards played rich sampled percussion, wood hits, brass stabs and pads through a big reverb. Moves, rotations and soft drops are soft wood and hard-plastic block taps (no pitch sweeps, nothing shrill), locks a solid wooden thock, hard drops a padded drum and timpani hit with a wooden slap. Clears are warm vibraphone-like mallet runs over a soft pad that grow with the clear, with synth brass from doubles up; a Tetris is an orchestra-style stab, a two-octave mallet run and a held brass chord. Level-up is a short brass fanfare and game over a slow falling brass line. Everything shares one output stage: mild saturation, a dip in the harsh 2-5 kHz region, a roll-off above about 8 kHz and a warm plate-style reverb. All sounds are original and synthesised by the app.

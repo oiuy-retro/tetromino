@@ -26,6 +26,16 @@ class Settings(context: Context) {
         get() = prefs.getLong("high_score", 0L)
         set(v) = prefs.edit().putLong("high_score", v).apply()
 
+    /** Rules last picked for a match against the computer. */
+    var versusRules: com.oiuy.tetromino.versus.VersusRules
+        get() = com.oiuy.tetromino.versus.VersusRules.fromName(prefs.getString("versus_rules", null))
+        set(v) = prefs.edit().putString("versus_rules", v.name).apply()
+
+    /** CPU level last picked for a match against the computer. */
+    var aiLevel: com.oiuy.tetromino.ai.AiLevel
+        get() = com.oiuy.tetromino.ai.AiLevel.fromName(prefs.getString("ai_level", null))
+        set(v) = prefs.edit().putString("ai_level", v.name).apply()
+
     /** Chosen sound set; [Soundscape.OFF] for no sound. */
     var soundscape: Soundscape
         get() = Soundscape.fromName(prefs.getString("soundscape", null))

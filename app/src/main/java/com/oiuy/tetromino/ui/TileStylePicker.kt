@@ -64,7 +64,7 @@ fun TileStylePicker(settings: Settings) {
         }
     }
     Canvas(Modifier.fillMaxWidth().height(34.dp)) {
-        val pieces = PieceType.entries
+        val pieces = PieceType.PLAYABLE
         val cell = minOf(size.height, size.width / pieces.size)
         val x0 = (size.width - cell * pieces.size) / 2f
         pieces.forEachIndexed { i, p ->

@@ -1,0 +1,143 @@
+package com.oiuy.tetromino.versus
+
+import com.oiuy.tetromino.ai.AiLevel
+import com.oiuy.tetromino.ai.AiPlayer
+import com.oiuy.tetromino.game.Game
+import com.oiuy.tetromino.game.GameState
+import kotlin.random.Random
+
+/** The two ways to play against the computer. */
+enum class VersusRules(val label: String, val description: String) {
+    BATTLE(
+        "Classic battle",
+        "Clear lines to send grey garbage rows to the other side. First to top out loses.",
+    ),
+    SCORE_ATTACK(
+        "Score attack",
+        "Two minutes, same pieces for both. Higher score wins, and topping out loses.",
+    );
+
+    companion object {
+        fun fromName(name: String?): VersusRules = entries.firstOrNull { it.name == name } ?: BATTLE
+    }
+}
+
+enum class VersusResult { WIN, LOSS, DRAW }
+
+/**
+ * One match of the player against the computer. Both sides get the same piece order. The
+ * match runs a short countdown, then ticks both games, lets the computer press its inputs,
+ * passes garbage between the boards (battle) and keeps the clock (score attack), and decides
+ * the winner. Pure Kotlin, so a whole match can be played in a unit test.
+ */
+class VersusMatch(
+    val rules: VersusRules,
+    val aiLevel: AiLevel,
+    startLevel: Int = 1,
+    seed: Long = Random.Default.nextLong(),
+    /** Plays the player's side too, for tests (null in a real match). */
+    private val autoPlayer: AiPlayer? = null,
+) {
+    private val battle = rules == VersusRules.BATTLE
+    val player = Game(startLevel, Random(seed), battle, Random(seed xor 0x5A5A5A5AL))
+    val cpu = Game(startLevel, Random(seed), battle, Random(seed xor 0x3C3C3C3CL))
+    private val ai = AiPlayer(aiLevel, rules == VersusRules.SCORE_ATTACK, Random(seed + 7))
+
+    /** Seconds of "3, 2, 1" left before play starts. */
+    var countdown = COUNTDOWN_SECONDS
+        private set
+    /** Score attack: seconds left on the clock. */
+    var timeLeft = SCORE_ATTACK_SECONDS
+        private set
+    var result: VersusResult? = null
+        private set
+    /** Why the match ended, for the result screen. */
+    var resultReason = ""
+        private set
+    private var sinceResult = 0.0
+
+    val isCountingDown: Boolean get() = countdown > 0.0
+    val isPaused: Boolean get() = player.state == GameState.PAUSED
+
+    /**
+     * The result screen shows once the match is decided and the losing board's collapse has
+     * had a moment to play (a tap skips it, see [skipToResult]).
+     */
+    val showResult: Boolean
+        get() {
+            if (result == null) return false
+            val collapsing = (player.isGameOverAnimating || cpu.isGameOverAnimating) && sinceResult < MAX_RESULT_WAIT
+            return !collapsing && sinceResult >= RESULT_DELAY
+        }
+
+    fun pause() = player.pause()
+    fun resume() = player.resume()
+
+    fun skipToResult() {
+        player.skipGameOverAnimation()
+        cpu.skipGameOverAnimation()
+        sinceResult = maxOf(sinceResult, RESULT_DELAY)
+    }
+
+    fun tick(seconds: Double) {
+        if (player.state == GameState.PAUSED) return
+        var dt = seconds
+        if (result != null) {
+            sinceResult += dt
+            // Only the game-over collapses still move; everything else is frozen.
+            if (player.state == GameState.OVER) player.tick(dt)
+            if (cpu.state == GameState.OVER) cpu.tick(dt)
+            return
+        }
+        if (countdown > 0.0) {
+            countdown -= dt
+            if (countdown > 0.0) return
+            dt = -countdown
+            countdown = 0.0
+        }
+        if (rules == VersusRules.SCORE_ATTACK) {
+            dt = minOf(dt, timeLeft)
+            timeLeft -= dt
+        }
+        autoPlayer?.update(player, dt)
+        player.tick(dt)
+        ai.update(cpu, dt)
+        cpu.tick(dt)
+        if (battle) {
+            cpu.receiveGarbage(player.takeOutgoingGarbage())
+            player.receiveGarbage(cpu.takeOutgoingGarbage())
+        }
+        decide()
+    }
+
+    private fun decide() {
+        val playerOut = player.state == GameState.OVER
+        val cpuOut = cpu.state == GameState.OVER
+        when {
+            playerOut && cpuOut -> finish(VersusResult.DRAW, "Both topped out")
+            playerOut -> finish(VersusResult.LOSS, "You topped out")
+            cpuOut -> finish(VersusResult.WIN, "The CPU topped out")
+            rules == VersusRules.SCORE_ATTACK && timeLeft <= 0.0 -> when {
+                player.score > cpu.score -> finish(VersusResult.WIN, "Time's up")
+                player.score < cpu.score -> finish(VersusResult.LOSS, "Time's up")
+                else -> finish(VersusResult.DRAW, "Time's up, same score")
+            }
+        }
+    }
+
+    private fun finish(r: VersusResult, reason: String) {
+        result = r
+        resultReason = reason
+        sinceResult = 0.0
+        player.setSoftDrop(false)
+    }
+
+    companion object {
+        const val COUNTDOWN_SECONDS = 3.0
+        const val SCORE_ATTACK_SECONDS = 120.0
+        /** Pause after the match is decided before the result screen, so the end can be seen. */
+        const val RESULT_DELAY = 0.9
+        /** Longest wait for a game-over collapse before the result screen shows anyway. */
+        const val MAX_RESULT_WAIT = 4.0
+    }
+}
