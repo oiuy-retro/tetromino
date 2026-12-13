@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import com.oiuy.tetromino.ui.fx.DropRipple
 import com.oiuy.tetromino.ui.fx.FieldKick
 import com.oiuy.tetromino.ui.fx.HapticScheduler
 import com.oiuy.tetromino.ui.fx.Haptics
@@ -89,6 +90,7 @@ fun GameScreen(
     val haptics = remember { Haptics(context.applicationContext) }
     val hapticPlan = remember(gameId) { HapticScheduler() }
     val kick = remember(gameId) { FieldKick() }
+    val ripple = remember(gameId) { DropRipple() }
 
     LaunchedEffect(game, frameClock) {
         var last = -1L
@@ -103,15 +105,18 @@ fun GameScreen(
                     scene.onEvent(it)
                     popups.onEvent(it)
                     kick.onEvent(it)
+                    ripple.onEvent(it)
                     hapticPlan.onEvent(it, clock)
                 }
                 if (game.state == GameState.PAUSED) {
                     hapticPlan.cancel()
                 } else {
+                    scene.setLevel(game.level)
                     scene.setParallaxTarget(parallaxFor(game))
                     scene.advance(dt)
                     popups.advance(dt)
                     kick.advance(dt)
+                    ripple.advance(dt)
                     hapticPlan.due(clock) { haptics.play(it) }
                 }
                 frame++
@@ -152,6 +157,7 @@ fun GameScreen(
         scene = scene,
         popups = popups,
         kick = kick,
+        ripple = ripple,
     )
 }
 
@@ -196,11 +202,15 @@ private fun GameScaffold(
     scene: BackgroundScene? = null,
     popups: ScorePopups? = null,
     kick: FieldKick? = null,
+    ripple: DropRipple? = null,
 ) {
+    // Every block drawn this frame uses the current level's tile style.
+    tileStyle = TileStyle.forLevel(game.level)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Far background first, so the playfield, previews and HUD draw over it.
         if (scene != null) BackgroundSceneCanvas(scene, frame, Modifier.fillMaxSize())
         val screenW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val screenH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val density = LocalDensity.current
         val fontScale = density.fontScale.coerceAtLeast(0.5f)
         val typo = GameLayoutMath.typography(screenW)
@@ -265,6 +275,7 @@ private fun GameScaffold(
                     game = game,
                     frame = frame,
                     layout = layout,
+                    ripple = ripple,
                     onTap = onTap,
                     onMove = onMove,
                     onSoftDrop = onSoftDrop,
@@ -286,11 +297,14 @@ private fun GameScaffold(
                     size = Size(layout.field.width, layout.field.height),
                 )
             }
+            if (ripple != null && ripple.isActive && game.lineClearEffect == null && game.gameOverEffect == null) {
+                drawRippleLift(game, ripple, Offset(layout.field.x, fieldOriginY), layout.cell)
+            }
             game.lineClearEffect?.let { drawFlyingBlocks(it, Offset(layout.field.x, fieldOriginY), layout.cell) }
             game.gameOverEffect?.let { drawFallingGameOver(it, Offset(layout.field.x, fieldOriginY), layout.cell) }
         }
         if (popups != null && popups.items.isNotEmpty()) {
-            ScorePopupLayer(popups, frame, layout.field.x, fieldOriginY, layout.cell)
+            ScorePopupLayer(popups, frame, screenW / 2f, screenH / 2f, layout.cell)
         }
         when (game.state) {
             GameState.PAUSED -> Overlay {
@@ -382,6 +396,7 @@ private fun PlayArea(
     onHardDrop: () -> Unit,
     onHold: () -> Unit,
     isGrounded: () -> Boolean,
+    ripple: DropRipple? = null,
 ) {
     val density = LocalDensity.current
     val fontScale = density.fontScale.coerceAtLeast(0.5f)
@@ -417,7 +432,7 @@ private fun PlayArea(
             ),
         ) {
             frame
-            drawBoard(game)
+            drawBoard(game, ripple)
         }
     }
 }
@@ -574,9 +589,9 @@ private fun DrawScope.drawFieldShadow(x: Float, y: Float, w: Float, h: Float, ce
     }
 }
 
-/** Score and clear-name popups over the playfield. They may spill past its edges. */
+/** Score and clear-name popups, centred on the screen. */
 @Composable
-private fun ScorePopupLayer(popups: ScorePopups, frame: Long, fieldX: Float, fieldY: Float, cell: Float) {
+private fun ScorePopupLayer(popups: ScorePopups, frame: Long, centerX: Float, centerY: Float, cell: Float) {
     frame
     val density = LocalDensity.current
     val fontScale = density.fontScale.coerceAtLeast(0.5f)
@@ -586,8 +601,10 @@ private fun ScorePopupLayer(popups: ScorePopups, frame: Long, fieldX: Float, fie
         for (p in popups.items) {
             val pose = ScorePopups.pose(p)
             if (pose.alpha <= 0.01f || pose.scale <= 0.01f) continue
-            val cx = fieldX + (pose.centerX + pose.shakeX) * cell
-            val cy = fieldY + (Game.VISIBLE_HEIGHT - pose.centerRow - pose.shakeY) * cell
+            // Centred on the screen; the popup still drifts up as it fades.
+            val rise = pose.centerRow - p.row.toFloat()
+            val cx = centerX + pose.shakeX * cell
+            val cy = centerY - (rise + pose.shakeY) * cell
             val titleColor = popupHeatColor(ScorePopups.heat(p.strength))
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -654,17 +671,45 @@ private fun PopupText(text: String, color: Color, size: TextUnit, weight: FontWe
     )
 }
 
+/**
+ * Tile style for this frame, set from the level when the game screen composes. All drawing
+ * runs on the main thread right after composition, so every block in a frame shares it.
+ */
+private var tileStyle = TileStyle.MODERN
+
 private fun DrawScope.drawCell(topLeft: Offset, cell: Float, color: Color, ghost: Boolean = false) {
-    if (ghost) {
-        drawRect(color.copy(alpha = 0.25f), topLeft + Offset(1f, 1f), Size(cell - 2f, cell - 2f))
-        drawRect(color.copy(alpha = 0.7f), topLeft + Offset(2f, 2f), Size(cell - 4f, cell - 4f), style = Stroke(2f))
-    } else {
-        drawRect(color, topLeft + Offset(1f, 1f), Size(cell - 2f, cell - 2f))
-        drawRect(Color.White.copy(alpha = 0.25f * color.alpha), topLeft + Offset(1f, 1f), Size(cell - 2f, cell * 0.18f))
+    drawTile(tileStyle, topLeft, cell, color, ghost)
+}
+
+/** A block lit by the hard-drop ring: brighter as the ring passes. */
+private fun litColor(color: Color, glow: Float): Color =
+    if (glow <= 0.01f) color else lerp(color, Color.White, 0.6f * glow)
+
+/**
+ * The hard-drop ring lifting blocks toward the player: a larger, fading copy of each block
+ * the ring is passing, drawn over the playfield.
+ */
+private fun DrawScope.drawRippleLift(game: Game, ripple: DropRipple, fieldOrigin: Offset, cell: Float) {
+    val shown = game.displayBoard()
+    for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
+        val type = shown[y][x] ?: continue
+        val g = ripple.glow(x + 0.5, y + 0.5)
+        if (g <= 0.05f) continue
+        val center = Offset(
+            fieldOrigin.x + (x + 0.5f) * cell,
+            fieldOrigin.y + (Game.VISIBLE_HEIGHT - y - 0.5f) * cell,
+        )
+        scale(1f + 0.5f * g, pivot = center) {
+            drawCell(
+                Offset(center.x - cell / 2f, center.y - cell / 2f),
+                cell,
+                lerp(type.color(), Color.White, 0.35f * g).copy(alpha = 0.45f * g),
+            )
+        }
     }
 }
 
-private fun DrawScope.drawBoard(game: Game) {
+private fun DrawScope.drawBoard(game: Game, ripple: DropRipple? = null) {
     val cell = size.width / Game.WIDTH
     // See-through, so the far background shows under the stack.
     drawRect(FieldTint)
@@ -715,7 +760,8 @@ private fun DrawScope.drawBoard(game: Game) {
         for (block in effect.settling) {
             val y = effect.visualY(block)
             if (y < Game.VISIBLE_HEIGHT && y + 1f > 0f) {
-                drawCell(pos(block.x.toFloat(), y.toFloat()), cell, block.type.color())
+                val g = ripple?.glow(block.x + 0.5, y + 0.5) ?: 0f
+                drawCell(pos(block.x.toFloat(), y.toFloat()), cell, litColor(block.type.color(), g))
             }
         }
         if (hard != null) drawHardDropTrail(hard, cell, ::pos)
@@ -723,7 +769,10 @@ private fun DrawScope.drawBoard(game: Game) {
     }
     val shown = game.displayBoard()
     for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
-        shown[y][x]?.let { drawCell(pos(x, y), cell, it.color()) }
+        shown[y][x]?.let {
+            val g = ripple?.glow(x + 0.5, y + 0.5) ?: 0f
+            drawCell(pos(x, y), cell, litColor(it.color(), g))
+        }
     }
     if (hard != null) drawHardDropTrail(hard, cell, ::pos)
     val cur = game.current ?: return

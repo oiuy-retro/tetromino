@@ -216,4 +216,58 @@ class BackgroundSceneTest {
         // Drift itself changes over 2 s, but parallax dominates for the nearest shape.
         assertTrue(s.driftX(s.count - 1) < x0)
     }
+
+    @Test fun eachLevelBringsItsOwnShapesWithACrossFade() {
+        val s = BackgroundScene(Random(3), count = 12)
+        s.setLevel(1)
+        assertEquals(1f, s.themeFade, 0f)
+        val first = BackgroundThemes.forLevel(1).kinds
+        assertTrue(s.kinds.all { it in first })
+        s.setLevel(4)
+        assertTrue("fading in", s.themeFade < 0.01f)
+        assertTrue(s.previousKinds.all { it in first })
+        val blocks = BackgroundThemes.forLevel(4).kinds
+        assertTrue(s.kinds.all { it in blocks })
+        repeat(120) { s.advance(1.0 / 60) }
+        assertEquals(1f, s.themeFade, 1e-6f)
+    }
+
+    @Test fun higherLevelsMoveTheBackgroundFaster() {
+        assertEquals(1.0, BackgroundScene.motionFor(1), 1e-9)
+        for (l in 1 until 13) assertTrue(BackgroundScene.motionFor(l + 1) > BackgroundScene.motionFor(l))
+        assertEquals(4.0, BackgroundScene.motionFor(30), 1e-9)
+
+        fun idleTurn(level: Int): Double {
+            val s = BackgroundScene(Random(6), count = 10)
+            s.setLevel(level)
+            val before = s.rotation.copyOf()
+            repeat(60) { s.advance(1.0 / 60) }
+            return (0 until s.count).sumOf {
+                var d = s.rotation[it] - before[it]
+                while (d > 180) d -= 360
+                while (d < -180) d += 360
+                abs(d)
+            }
+        }
+        assertEquals("level 1 only turns on clears", 0.0, idleTurn(1), 1e-9)
+        assertTrue(idleTurn(10) > idleTurn(3))
+        assertTrue(idleTurn(3) > 0.0)
+    }
+
+    @Test fun motionEasesUpWhenTheLevelRises() {
+        val s = BackgroundScene(Random(6), count = 10)
+        s.setLevel(1)
+        s.setLevel(9)
+        assertEquals(1.0, s.motion, 1e-9)
+        repeat(180) { s.advance(1.0 / 60) }
+        assertEquals(BackgroundScene.motionFor(9), s.motion, 0.05)
+    }
+
+    @Test fun blockShapesHaveClosedOutlines() {
+        for (k in listOf(ShapeKind.TEE, ShapeKind.ELL, ShapeKind.ZIG, ShapeKind.CROSS, ShapeKind.BAR)) {
+            val o = k.outline!!
+            assertTrue(o.size >= 8 && o.size % 2 == 0)
+            assertTrue(o.all { it in -1f..1f })
+        }
+    }
 }

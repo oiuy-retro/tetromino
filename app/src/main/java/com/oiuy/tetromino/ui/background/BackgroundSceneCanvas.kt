@@ -40,16 +40,7 @@ private val RainbowStops: List<Color> = listOf(
 @Composable
 fun BackgroundSceneCanvas(scene: BackgroundScene, frame: Long, modifier: Modifier = Modifier) {
     val paths = remember(scene) { Array(scene.count) { Path() } }
-    val fills = remember(scene) {
-        Array(scene.count) { i ->
-            Color.hsv(scene.hue[i], 0.35f, 0.62f, alpha = 0.07f + 0.09f * scene.depth[i])
-        }
-    }
-    val outlines = remember(scene) {
-        Array(scene.count) { i ->
-            Color.hsv(scene.hue[i], 0.25f, 0.80f, alpha = 0.08f + 0.10f * scene.depth[i])
-        }
-    }
+    val oldPaths = remember(scene) { Array(scene.count) { Path() } }
     val boundTop = remember(scene) { FloatArray(scene.count) }
     val boundBottom = remember(scene) { FloatArray(scene.count) }
     val cache = remember { BrushCache() }
@@ -58,15 +49,22 @@ fun BackgroundSceneCanvas(scene: BackgroundScene, frame: Long, modifier: Modifie
         frame
         val minDim = size.minDimension
         val outlineStroke = cache.stroke(1.5f * density)
+        val fade = scene.themeFade
         for (i in 0 until scene.count) {
             val cx = (scene.x[i] + scene.driftX(i)) * size.width
             val cy = (scene.y[i] + scene.driftY(i)) * size.height
             val r = scene.radius[i] * minDim * (0.55f + 0.45f * scene.depth[i]) * scene.pulseScale(i) * scene.pushScale(i)
-            buildShape(paths[i], scene.kinds[i], cx, cy, r, scene.rotation[i].toFloat())
+            val rot = scene.rotation[i].toFloat()
+            val depth = scene.depth[i]
+            buildShape(paths[i], scene.kinds[i], cx, cy, r, rot)
             boundTop[i] = cy - r
             boundBottom[i] = cy + r
-            drawPath(paths[i], fills[i])
-            drawPath(paths[i], outlines[i], style = outlineStroke)
+            if (fade < 1f) {
+                // The previous level's shapes fade out as the new ones fade in.
+                buildShape(oldPaths[i], scene.previousKinds[i], cx, cy, r, rot)
+                drawShape(oldPaths[i], scene.previousHue[i], scene.previousSaturation, depth, 1f - fade, outlineStroke)
+            }
+            drawShape(paths[i], scene.hue[i], scene.saturation, depth, fade, outlineStroke)
         }
 
         for (w in 0 until BackgroundScene.MAX_WAVES) {
@@ -89,6 +87,13 @@ fun BackgroundSceneCanvas(scene: BackgroundScene, frame: Long, modifier: Modifie
         // the playfield, which stays crisp on top.
         drawRect(cache.haze(size.width, size.height))
     }
+}
+
+/** One background shape: a dim fill and a slightly brighter outline. */
+private fun DrawScope.drawShape(path: Path, hue: Float, saturation: Float, depth: Float, alpha: Float, stroke: Stroke) {
+    if (alpha <= 0.004f) return
+    drawPath(path, Color.hsv(hue, saturation, 0.62f, alpha = (0.07f + 0.09f * depth) * alpha))
+    drawPath(path, Color.hsv(hue, saturation * 0.72f, 0.80f, alpha = (0.08f + 0.10f * depth) * alpha), style = stroke)
 }
 
 /** Fill (and brighten the edges of) every shape the band overlaps with the rainbow gradient. */
@@ -167,6 +172,23 @@ private const val CIRCLE_SEGMENTS = 40
 /** Rewrite [path] as [kind] centered at ([cx], [cy]) with radius [r], rotated [rotationDeg]. */
 private fun buildShape(path: Path, kind: ShapeKind, cx: Float, cy: Float, r: Float, rotationDeg: Float) {
     path.reset()
+    val outline = kind.outline
+    if (outline != null) {
+        val a = (rotationDeg + kind.angleOffsetDeg) * (PI.toFloat() / 180f)
+        val c = cos(a)
+        val s = sin(a)
+        var k = 0
+        while (k < outline.size) {
+            val ux = outline[k] * r
+            val uy = outline[k + 1] * r
+            val px = cx + ux * c - uy * s
+            val py = cy + ux * s + uy * c
+            if (k == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            k += 2
+        }
+        path.close()
+        return
+    }
     // Circles are a fine polygon so no Rect is allocated per frame.
     val points = when {
         kind.sides == 0 -> CIRCLE_SEGMENTS
@@ -176,7 +198,7 @@ private fun buildShape(path: Path, kind: ShapeKind, cx: Float, cy: Float, r: Flo
     val base = (rotationDeg + kind.angleOffsetDeg) * (PI.toFloat() / 180f)
     val step = 2f * PI.toFloat() / points
     for (k in 0 until points) {
-        val rr = if (kind.star && k % 2 == 1) r * 0.45f else r
+        val rr = if (kind.star && k % 2 == 1) r * kind.innerRatio else r
         val ang = base + k * step
         val px = cx + rr * cos(ang)
         val py = cy + rr * sin(ang)
