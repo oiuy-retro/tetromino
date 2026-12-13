@@ -2,27 +2,28 @@ package com.oiuy.tetromino.sound
 
 import kotlin.math.PI
 import kotlin.math.exp
-import kotlin.math.floor
-import kotlin.math.ln
-import kotlin.math.pow
+import kotlin.math.min
 import kotlin.math.round
 import kotlin.math.sin
 
 /**
- * Arcade: the sound of late-80s and early-90s FM sound boards, made the way those boards made it.
+ * Arcade: the sound of a late-90s Japanese arcade puzzle cabinet, the era of 32-voice PCM-and-FM
+ * sound chips with a built-in effects DSP.
  *
- * - A four-operator FM voice with the chip's routings ("algorithms"), operator feedback, per-operator
- *   envelopes, and the slightly detuned operator pairs that gave those machines their thick sound.
- * - Pitch and volume change in steps at 60 a second, the way a sound driver updated the chip once a
- *   video frame: arpeggios are frame-quick, bends and vibrato step rather than glide.
- * - Drums are low-rate 8-bit PCM, like the drum sample chips beside the FM chip.
- * - The output runs through a coarse DAC and the warm low-pass of the cabinet's amplifier, which
- *   is a big part of why these machines sounded full rather than shrill.
+ * - Every instrument is made, then stored the way those boards stored samples: at 22.05 kHz with
+ *   a reduced bit depth, and played back with linear interpolation. That gives the bright,
+ *   slightly crunchy "sampled" edge of the era.
+ * - Tones are band-limited pulse and saw waves (the samples such boards looped) and two-operator
+ *   FM chimes (the chip could also modulate one slot with another).
+ * - A short room from the effects DSP glues each sound together.
+ * - Moves and rotations are crisp clicks, locks and hard drops a solid thunk, clears a sparkly run
+ *   that grows with the clear, and a Tetris a big orchestra-hit stinger.
  *
- * Every phrase is original; nothing is copied from any game.
+ * Every sound and phrase is original; nothing is sampled or copied from any game.
  */
 internal object ArcadeVoices : Voices {
-    private const val FRAME = 1.0 / 60.0
+    private const val SR = Synth.SR.toDouble()
+    private const val PCM_RATE = 22_050.0
 
     override fun variants(id: SoundId): Int = when (id) {
         SoundId.MOVE -> 2
@@ -32,360 +33,388 @@ internal object ArcadeVoices : Voices {
     }
 
     override fun level(id: SoundId): Float = when (id) {
-        SoundId.MOVE, SoundId.SOFT_DROP -> 0.7f
-        SoundId.ROTATE -> 0.8f
+        SoundId.MOVE, SoundId.SOFT_DROP -> 0.8f
+        SoundId.ROTATE -> 0.85f
         else -> 1f
     }
 
-    // Keys for the three takes of each clear: C, F and G major, so a run of clears moves around.
-    private val roots = intArrayOf(60, 65, 67)
+    // Keys for the three takes of each clear: C, D and F major, so a run of clears moves around.
+    private val roots = intArrayOf(72, 74, 77)
+
+    /** Major-pentatonic steps for the sparkle runs. */
+    private val pent = intArrayOf(0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31, 33, 36)
 
     override fun render(id: SoundId, variant: Int): FloatArray {
-        val rng = Rng(2000L * id.ordinal + 17L * variant + 11)
+        val rng = Rng(3000L * id.ordinal + 31L * variant + 5)
         return when (id) {
-            SoundId.MOVE -> out(fm(PLUCK, stepped(if (variant == 0) 72 else 74), 0.05, gate = 0.03), 0.35, warm = 4200.0)
-            SoundId.ROTATE -> {
-                // A two-frame driver arpeggio: the note, then a fifth up.
-                val base = intArrayOf(76, 79, 81)[variant]
-                out(fm(PLUCK, arp(intArrayOf(base, base + 7), frames = 2), 0.09, gate = 0.06), 0.42, warm = 4500.0)
-            }
-            SoundId.SOFT_DROP -> out(fm(PLUCK, stepped(55), 0.045, gate = 0.025), 0.35, warm = 3200.0)
-            SoundId.LOCK -> out(fm(BASS, bend(43, -2.0, frames = 4), 0.16, gate = 0.08), 0.55, warm = 3000.0)
+            SoundId.MOVE -> move(rng, variant)
+            SoundId.ROTATE -> rotate(rng, variant)
+            SoundId.SOFT_DROP -> softDrop(rng)
+            SoundId.LOCK -> lock(rng)
             SoundId.HARD_DROP -> hardDrop(rng)
-            SoundId.HOLD -> out(fm(PLUCK, arp(intArrayOf(67, 71, 74, 79), frames = 1), 0.14, gate = 0.08), 0.45, warm = 4500.0)
-            SoundId.CLEAR_1 -> clear(rng, roots[variant], intArrayOf(0, 4, 7), hold = 0.16, size = 1)
-            SoundId.CLEAR_2 -> clear(rng, roots[variant], intArrayOf(0, 4, 7, 12), hold = 0.2, size = 2)
-            SoundId.CLEAR_3 -> clear(rng, roots[variant], intArrayOf(0, 4, 7, 12, 16, 19), hold = 0.26, size = 3)
-            SoundId.CLEAR_4 -> clear(rng, roots[variant] - 12, intArrayOf(0, 4, 7, 12, 16, 19, 24, 28, 31), hold = 0.45, size = 4)
-            SoundId.TSPIN -> tSpin()
-            SoundId.COMBO -> out(echo(fm(BELL, arp(intArrayOf(84, 91), frames = 3), 0.5, gate = 0.12), 0.1, 0.3), 0.5, warm = 5000.0)
+            SoundId.HOLD -> hold(rng)
+            SoundId.CLEAR_1 -> clear(rng, roots[variant], 1)
+            SoundId.CLEAR_2 -> clear(rng, roots[variant], 2)
+            SoundId.CLEAR_3 -> clear(rng, roots[variant], 3)
+            SoundId.CLEAR_4 -> tetris(rng, roots[variant] - 12)
+            SoundId.TSPIN -> tSpin(rng)
+            SoundId.COMBO -> combo()
             SoundId.LEVEL_UP -> levelUp(rng)
             SoundId.GAME_OVER -> gameOver(rng)
         }
     }
 
-    // ------------------------------------------------------------------ the FM voice
+    // ------------------------------------------------------------------ interface sounds
 
-    /** One operator: frequency multiple, fixed offset in Hz, output level, and its envelope. */
-    private data class Op(
-        val ratio: Double,
-        val level: Double,
-        val attack: Double = 0.0005,
-        /** Seconds to fall from full to [sustain]. */
-        val decay: Double = 0.1,
-        val sustain: Double = 0.5,
-        /** After reaching sustain, seconds to fall a further 60 dB. */
-        val fade: Double = 2.0,
-        /** After the key is released, seconds to fall 60 dB. */
-        val release: Double = 0.08,
-        val detune: Double = 0.0,
-    )
-
-    /**
-     * A voice: four operators and how they connect. Algorithms follow the chip's numbering:
-     * 0 = 1→2→3→4 in series; 4 = two pairs (1→2) + (3→4); 5 = 1 modulates 2, 3 and 4;
-     * 7 = all four heard. Operator 1 feeds back into itself by [feedback].
-     */
-    private class Patch(val algorithm: Int, val ops: List<Op>, val feedback: Double)
-
-    /** A bright, short pluck: the workhorse of interface sounds. */
-    private val PLUCK = Patch(
-        4,
-        listOf(
-            Op(ratio = 3.0, level = 1.6, decay = 0.02, sustain = 0.15, fade = 0.2),
-            Op(ratio = 1.0, level = 1.0, decay = 0.05, sustain = 0.4, fade = 0.3),
-            Op(ratio = 1.0, level = 1.1, decay = 0.04, sustain = 0.3, fade = 0.3),
-            Op(ratio = 1.0, level = 0.6, decay = 0.06, sustain = 0.4, fade = 0.3, detune = 1.8),
-        ),
-        feedback = 0.4,
-    )
-
-    /** A slap bass: a hard, fast-closing modulator with feedback over a round low carrier. */
-    private val BASS = Patch(
-        4,
-        listOf(
-            Op(ratio = 1.0, level = 2.6, decay = 0.035, sustain = 0.12, fade = 0.4),
-            Op(ratio = 1.0, level = 1.0, decay = 0.2, sustain = 0.6, fade = 0.8),
-            Op(ratio = 1.0, level = 0.9, decay = 0.08, sustain = 0.3, fade = 0.6),
-            Op(ratio = 0.5, level = 0.7, decay = 0.25, sustain = 0.6, fade = 0.8, detune = 0.7),
-        ),
-        feedback = 0.7,
-    )
-
-    /** FM brass: the modulator opens a little after the note starts, so it "blares" softly in. */
-    private val BRASS = Patch(
-        4,
-        listOf(
-            Op(ratio = 1.0, level = 1.7, attack = 0.02, decay = 0.2, sustain = 0.6, fade = 2.0),
-            Op(ratio = 1.0, level = 1.0, attack = 0.008, decay = 0.3, sustain = 0.85, fade = 3.0, release = 0.12),
-            Op(ratio = 1.0, level = 1.4, attack = 0.025, decay = 0.25, sustain = 0.5, fade = 2.0),
-            Op(ratio = 1.0, level = 0.8, attack = 0.01, decay = 0.3, sustain = 0.85, fade = 3.0, release = 0.12, detune = 2.2),
-        ),
-        feedback = 0.55,
-    )
-
-    /** A glassy FM bell with a hint of metal. */
-    private val BELL = Patch(
-        4,
-        listOf(
-            Op(ratio = 3.5, level = 1.8, decay = 0.15, sustain = 0.15, fade = 0.8),
-            Op(ratio = 1.0, level = 1.0, decay = 0.4, sustain = 0.4, fade = 1.2, release = 0.25),
-            Op(ratio = 7.0, level = 0.7, decay = 0.08, sustain = 0.1, fade = 0.5),
-            Op(ratio = 2.0, level = 0.35, decay = 0.3, sustain = 0.3, fade = 0.9, release = 0.2, detune = 1.2),
-        ),
-        feedback = 0.0,
-    )
-
-    /** A lead for jingles, between brass and organ: one modulator over three carriers. */
-    private val LEAD = Patch(
-        5,
-        listOf(
-            Op(ratio = 1.0, level = 1.3, attack = 0.004, decay = 0.12, sustain = 0.45, fade = 1.5),
-            Op(ratio = 1.0, level = 1.0, decay = 0.25, sustain = 0.8, fade = 2.0, release = 0.1),
-            Op(ratio = 2.0, level = 0.35, decay = 0.15, sustain = 0.5, fade = 1.5, release = 0.08),
-            Op(ratio = 1.0, level = 0.7, decay = 0.25, sustain = 0.8, fade = 2.0, release = 0.1, detune = 2.6),
-        ),
-        feedback = 0.5,
-    )
-
-    private fun envelope(op: Op, t: Double, gate: Double): Double {
-        var e = when {
-            t < op.attack -> {
-                val u = t / op.attack
-                1.0 - (1.0 - u).pow(3.0)
-            }
-            t < op.attack + op.decay -> exp(ln(op.sustain.coerceAtLeast(1e-4)) * (t - op.attack) / op.decay)
-            else -> op.sustain * exp(-6.9 * (t - op.attack - op.decay) / op.fade)
-        }
-        if (t > gate) e *= exp(-6.9 * (t - gate) / op.release)
-        return e
+    /** Move: a short, crisp pulse click with a bright tick on top. */
+    private fun move(rng: Rng, variant: Int): FloatArray {
+        val f = Synth.midi(if (variant == 0) 91.0 else 92.0)
+        val blip = env(osc(0.03, { f }, PULSE25), 0.0004, 0.022)
+        val tick = env(Synth.bandpass(Synth.noise(0.015, rng), 4800.0, 1.4), 0.0002, 0.008)
+        val x = mixOf(blip to 0.7, tick to 0.6)
+        return Synth.finish(pcm(drive(x, 2.5), bits = 10), 0.62)
     }
 
-    /**
-     * Play [patch] for [seconds], key held for [gate] seconds, at the pitch [freq] gives for each
-     * moment (already stepped by the caller where a driver would step it).
-     */
-    private fun fm(patch: Patch, freq: (Double) -> Double, seconds: Double, gate: Double): FloatArray {
-        val out = Synth.silence(seconds)
-        val ph = DoubleArray(4)
-        val o = DoubleArray(4)
-        val e = DoubleArray(4)
-        var fb1 = 0.0
-        var fb2 = 0.0
-        val twoPi = 2.0 * PI
-        for (i in out.indices) {
-            val t = i.toDouble() / Synth.SR
-            val f = freq(t)
-            for (k in 0 until 4) e[k] = envelope(patch.ops[k], t, gate) * patch.ops[k].level
-            o[0] = sin(ph[0] + patch.feedback * (fb1 + fb2) * 0.5) * e[0]
-            fb2 = fb1; fb1 = o[0]
-            val sample = when (patch.algorithm) {
-                0 -> {
-                    o[1] = sin(ph[1] + o[0]) * e[1]
-                    o[2] = sin(ph[2] + o[1]) * e[2]
-                    o[3] = sin(ph[3] + o[2]) * e[3]
-                    o[3]
-                }
-                5 -> {
-                    o[1] = sin(ph[1] + o[0]) * e[1]
-                    o[2] = sin(ph[2] + o[0]) * e[2]
-                    o[3] = sin(ph[3] + o[0]) * e[3]
-                    o[1] + o[2] + o[3]
-                }
-                7 -> {
-                    o[1] = sin(ph[1]) * e[1]
-                    o[2] = sin(ph[2]) * e[2]
-                    o[3] = sin(ph[3]) * e[3]
-                    o[0] + o[1] + o[2] + o[3]
-                }
-                else -> { // 4
-                    o[1] = sin(ph[1] + o[0]) * e[1]
-                    o[2] = sin(ph[2]) * e[2]
-                    o[3] = sin(ph[3] + o[2]) * e[3]
-                    o[1] + o[3]
-                }
-            }
-            out[i] = sample.toFloat()
-            for (k in 0 until 4) {
-                val op = patch.ops[k]
-                ph[k] += twoPi * (f * op.ratio + op.detune) / Synth.SR
-                if (ph[k] > twoPi) ph[k] -= twoPi
-            }
-        }
-        return out
+    /** Rotate: a quick downward "chik", pitched a little differently each take. */
+    private fun rotate(rng: Rng, variant: Int): FloatArray {
+        val base = intArrayOf(88, 89, 91)[variant]
+        val hi = Synth.midi(base + 7.0)
+        val lo = Synth.midi(base.toDouble())
+        val blip = env(osc(0.05, Synth.glide(hi, lo, 0.008), PULSE25), 0.0004, 0.04)
+        val tick = env(Synth.bandpass(Synth.noise(0.012, rng), 6000.0, 1.2), 0.0002, 0.006)
+        val x = mixOf(blip to 0.75, tick to 0.45)
+        return Synth.finish(pcm(drive(x, 2.5), bits = 10), 0.66)
     }
 
-    // ------------------------------------------------------------------ the sound driver
-
-    private fun frameOf(t: Double): Int = floor(t / FRAME).toInt()
-
-    private fun stepped(note: Int): (Double) -> Double {
-        val f = Synth.midi(note.toDouble())
-        return { f }
+    /** Soft drop: a tiny dry tick, so a held soft drop is a light patter. */
+    private fun softDrop(rng: Rng): FloatArray {
+        val tick = env(Synth.bandpass(Synth.noise(0.02, rng), 2600.0, 1.6), 0.0003, 0.012)
+        val blip = env(osc(0.02, { Synth.midi(81.0) }, SQUARE), 0.0004, 0.012)
+        return Synth.finish(pcm(drive(mixOf(tick to 0.7, blip to 0.35), 2.5), bits = 10), 0.42)
     }
 
-    /** Notes changing every [frames] video frames, then holding the last. */
-    private fun arp(notes: IntArray, frames: Int): (Double) -> Double = { t ->
-        val k = (frameOf(t) / frames).coerceAtMost(notes.lastIndex)
-        Synth.midi(notes[k].toDouble())
-    }
-
-    /** A note bent by [semitones] over [frames] frames, a step per frame. */
-    private fun bend(note: Int, semitones: Double, frames: Int): (Double) -> Double = { t ->
-        val k = frameOf(t).coerceAtMost(frames)
-        Synth.midi(note + semitones * k / frames)
-    }
-
-    /** Vibrato the way a driver did it: a few cents up and down, changed once a frame, after a delay. */
-    private fun vibrato(note: Int, cents: Double, delayFrames: Int): (Double) -> Double = { t ->
-        val k = frameOf(t)
-        val wobble = if (k < delayFrames) 0.0 else sin((k - delayFrames) * 2.0 * PI / 9.0) * cents / 100.0
-        Synth.midi(note + wobble)
-    }
-
-    /** Drivers faked echo by playing a note again, quieter, a few frames later. */
-    private fun echo(x: FloatArray, delay: Double, gain: Double, repeats: Int = 1): FloatArray {
-        val d = Synth.samples(delay)
-        val out = FloatArray(x.size + d * repeats)
-        var g = 1.0
-        for (r in 0..repeats) {
-            for (i in x.indices) out[i + r * d] += (x[i] * g).toFloat()
-            g *= gain
-        }
-        return out
-    }
-
-    // ------------------------------------------------------------------ PCM drums
-
-    /**
-     * A drum as the PCM chips played it: made, then resampled to [rate] Hz (held between samples)
-     * and cut to 8 bits, so it has that dusty, punchy edge.
-     */
-    private fun pcm(x: FloatArray, rate: Double): FloatArray {
-        val p = Synth.peak(x).coerceAtLeast(1e-6f)
-        val step = Synth.SR / rate
-        var next = 0.0
-        var held = 0f
-        val out = FloatArray(x.size)
-        for (i in x.indices) {
-            if (i >= next) {
-                held = round(x[i] / p * 127f) / 127f
-                next += step
-            }
-            out[i] = held
-        }
-        return Synth.lowpass(out, rate * 0.45)
-    }
-
-    private fun kick(rng: Rng, from: Double, to: Double, seconds: Double): FloatArray {
-        val body = Synth.shape(Synth.tone(seconds, Synth.glide(from, to, 0.03)), Synth.hit(0.001, seconds))
-        val beater = Synth.shape(Synth.lowpass(Synth.noise(0.01, rng), 2500.0), Synth.hit(0.0005, 0.008))
-        Synth.mix(body, beater, gain = 0.3f)
-        return body
-    }
-
-    private fun cymbal(rng: Rng, seconds: Double): FloatArray =
-        Synth.shape(Synth.highpass(Synth.noise(seconds, rng), 3500.0), Synth.hit(0.002, seconds))
-
-    // ------------------------------------------------------------------ phrases
-
-    /** Hard drop: a soft, short PCM tom with a little bass note under it. No crash, no hiss. */
-    private fun hardDrop(rng: Rng): FloatArray {
-        val tom = pcm(kick(rng, 190.0, 82.0, 0.2), 11_025.0)
-        val bass = fm(BASS, bend(36, -1.0, frames = 3), 0.2, gate = 0.08)
-        val outBuf = Synth.sequence(0.0 to tom, 0.0 to bass.also { scale(it, 0.45 * peakRatio(tom, it)) })
-        return out(outBuf, 0.6, warm = 2600.0)
-    }
-
-    /** A clear: a frame-quick arpeggio up the chord, landing on a held note or chord stab. */
-    private fun clear(rng: Rng, root: Int, steps: IntArray, hold: Double, size: Int): FloatArray {
-        val runFrames = if (size >= 4) 1 else 2
-        val runTime = steps.size * runFrames * FRAME
-        val notes = IntArray(steps.size) { root + 12 + steps[it] }
-        val run = fm(LEAD, arp(notes, runFrames), runTime + hold + 0.15, gate = runTime + hold)
-        val parts = ArrayList<Pair<Double, FloatArray>>()
-        parts += 0.0 to run
-        if (size >= 3) {
-            // A brass chord under the last note.
-            val top = notes.last()
-            for ((k, n) in intArrayOf(top - 12, top - 8, top - 5).withIndex()) {
-                val v = fm(BRASS, vibrato(n, 12.0, 8), hold + 0.25, gate = hold)
-                parts += runTime to v.also { scale(it, 0.4 - 0.05 * k) }
-            }
-            val bassNote = fm(BASS, stepped(root - 12), hold + 0.2, gate = hold)
-            parts += runTime to bassNote.also { scale(it, 0.5) }
-        }
-        if (size >= 4) {
-            parts += runTime to pcm(cymbal(rng, 0.6), 16_000.0).also { scale(it, 0.12) }
-            parts += runTime to pcm(kick(rng, 160.0, 70.0, 0.25), 11_025.0).also { scale(it, 0.5) }
-        }
-        val mixd = Synth.sequence(*parts.toTypedArray())
-        return out(echo(mixd, 0.1, 0.22), 0.48 + 0.03 * size, warm = 4800.0)
-    }
-
-    /** T-spin: a stepped upward sweep with feedback buzz, answered by a bell. */
-    private fun tSpin(): FloatArray {
-        val sweep = fm(
-            Patch(4, listOf(Op(1.0, 2.0, sustain = 0.8), Op(1.0, 1.0, sustain = 0.9), Op(2.0, 0.6, sustain = 0.6), Op(1.0, 0.5, sustain = 0.8, detune = 3.0)), 0.9),
-            { t -> Synth.midi(62.0 + 2.0 * frameOf(t).coerceAtMost(10)) },
-            0.22,
-            gate = 0.18,
+    /** Lock: a solid, short wooden thunk, a tom-like body with a block knock on top. */
+    private fun lock(rng: Rng): FloatArray {
+        val body = env(Synth.tone(0.12, Synth.glide(460.0, 230.0, 0.016)), 0.0006, 0.08)
+        val knock = Synth.resonate(
+            Synth.pulse(0.0005),
+            listOf(Synth.Mode(640.0, 0.06, 1.0), Synth.Mode(1180.0, 0.035, 0.55), Synth.Mode(1930.0, 0.02, 0.3)),
+            0.1,
         )
-        val bell = fm(BELL, stepped(86), 0.6, gate = 0.1)
-        return out(echo(Synth.sequence(0.0 to sweep.also { scale(it, 0.6) }, 0.18 to bell), 0.1, 0.25), 0.6, warm = 5000.0)
+        val click = env(Synth.bandpass(Synth.noise(0.01, rng), 3200.0, 1.0), 0.0002, 0.005)
+        val x = mixOf(body to 1.0, knock to 0.9, click to 0.35)
+        return Synth.finish(room(pcm(drive(x, 2.0), bits = 12), 0.12, wet = 0.08), 0.72)
     }
 
-    /** Level up: a short original brass fanfare over a bass and drum. */
-    private fun levelUp(rng: Rng): FloatArray {
-        val f = 4 * FRAME
-        val line = intArrayOf(67, 72, 76, 79)
-        val parts = ArrayList<Pair<Double, FloatArray>>()
-        line.forEachIndexed { i, n -> parts += i * f to fm(BRASS, stepped(n), f + 0.06, gate = f * 0.8) }
-        val end = line.size * f
-        for ((k, n) in intArrayOf(72, 76, 79, 84).withIndex()) {
-            parts += end to fm(BRASS, vibrato(n, 14.0, 10), 0.75, gate = 0.5).also { scale(it, 0.45 - 0.05 * k) }
-        }
-        parts += end to fm(BASS, stepped(48), 0.6, gate = 0.4).also { scale(it, 0.5) }
-        parts += end to pcm(kick(rng, 170.0, 65.0, 0.25), 11_025.0).also { scale(it, 0.5) }
-        parts += end to pcm(cymbal(rng, 0.7), 16_000.0).also { scale(it, 0.1) }
-        return out(echo(Synth.sequence(*parts.toTypedArray()), 0.1, 0.2), 0.62, warm = 4800.0)
+    /** Hard drop: a punchy "dosh", tom and a snare-like crunch through the 8-bit drum sample path. */
+    private fun hardDrop(rng: Rng): FloatArray {
+        val body = env(Synth.tone(0.22, Synth.glide(560.0, 200.0, 0.022)), 0.0004, 0.15)
+        // A boxy mid "knock" so the thunk carries on small speakers, which barely play the body.
+        val knock = Synth.resonate(
+            Synth.pulse(0.0007),
+            listOf(Synth.Mode(520.0, 0.07, 1.0), Synth.Mode(890.0, 0.05, 0.6), Synth.Mode(1460.0, 0.03, 0.35)),
+            0.12,
+        )
+        val snap = env(Synth.bandpass(Synth.noise(0.12, rng), 1900.0, 0.9), 0.0004, 0.06)
+        val click = env(Synth.highpass(Synth.noise(0.008, rng), 5000.0), 0.0001, 0.004)
+        val x = mixOf(body to 1.0, knock to 0.7, snap to 0.6, click to 0.3)
+        return Synth.finish(room(pcm(drive(x, 2.2), bits = 8), 0.25, wet = 0.12), 0.9)
     }
 
-    /** Game over: a falling minor line ending on a long note that sags, stepped, at the end. */
-    private fun gameOver(rng: Rng): FloatArray {
-        val f = 9 * FRAME
-        val line = intArrayOf(72, 70, 67, 63)
-        val parts = ArrayList<Pair<Double, FloatArray>>()
-        line.forEachIndexed { i, n ->
-            val last = i == line.lastIndex
-            val pitch: (Double) -> Double = if (last) {
-                { t -> Synth.midi(n - (frameOf(t) - 30).coerceIn(0, 24) * (1.0 / 12.0)) }
-            } else {
-                stepped(n)
-            }
-            parts += i * f to fm(BRASS, pitch, if (last) 1.1 else f + 0.1, gate = if (last) 0.8 else f * 0.85)
-            parts += i * f to fm(BASS, stepped(n - 24), f + 0.1, gate = f * 0.7).also { scale(it, 0.4) }
-        }
-        parts += line.lastIndex * f to pcm(kick(rng, 140.0, 55.0, 0.35), 11_025.0).also { scale(it, 0.45) }
-        return out(echo(Synth.sequence(*parts.toTypedArray()), 0.12, 0.2), 0.6, warm = 4200.0)
+    /** Hold: a rising FM "shwip" with an airy swish. */
+    private fun hold(rng: Rng): FloatArray {
+        val sweep = env(
+            Synth.fm(0.13, Synth.expRamp(760.0, 1900.0, 0.1), ratio = 2.0, index = { t -> 1.8 - 6.0 * t }),
+            0.002, 0.11,
+        )
+        val swish = Synth.shape(
+            Synth.svf(Synth.noise(0.13, rng), Synth.FilterMode.BAND, 2.0, Synth.expRamp(1500.0, 7000.0, 0.12)),
+            Synth.swell(0.06, 0.13),
+        )
+        return Synth.finish(room(pcm(mixOf(sweep to 0.8, swish to 0.35), bits = 12), 0.2, wet = 0.12), 0.6)
     }
 
-    // ------------------------------------------------------------------ the output stage
+    // ------------------------------------------------------------------ clears
 
     /**
-     * The board's output: a 9-bit DAC (a little grit on quiet tails), then the amplifier's warm
-     * low-pass at [warm] Hz, then finished to [peak].
+     * A clear: a quick sparkly run of FM chimes up the pentatonic scale, landing on a ringing
+     * chime with a shimmer. Bigger clears run further, ring longer and add a brass stab and drum.
      */
-    private fun out(x: FloatArray, peak: Double, warm: Double): FloatArray {
-        val p = Synth.peak(x).coerceAtLeast(1e-6f)
-        val dac = FloatArray(x.size) { round(x[it] / p * 255f) / 255f }
-        val warmed = Synth.lowpass(Synth.lowpass(dac, warm, 0.6), warm * 1.6, 0.6)
-        return Synth.finish(warmed, peak)
+    private fun clear(rng: Rng, root: Int, size: Int): FloatArray {
+        val count = 2 + size
+        val step = 0.042
+        val parts = ArrayList<Pair<Double, FloatArray>>()
+        for (i in 0 until count) {
+            val n = root + pent[i * 2]
+            parts += i * step to chime(n.toDouble(), 0.3).also { scale(it, 0.55 + 0.3 * i / count) }
+        }
+        val land = count * step
+        val ring = 0.5 + 0.18 * size
+        val top = root + 12 + if (size >= 2) 4 else 0
+        parts += land to chime(top.toDouble(), ring)
+        parts += land to chime(top + 7.0, ring * 0.8).also { scale(it, 0.45) }
+        parts += 0.0 to shimmer(rng, land + 0.25 + 0.1 * size).also { scale(it, 0.16 + 0.03 * size) }
+        if (size >= 2) {
+            parts += land to brassChord(intArrayOf(root - 12, root - 5, root), 0.12 + 0.06 * size, 0.18).also { scale(it, 0.35 + 0.1 * (size - 2)) }
+        }
+        if (size >= 3) parts += land to tom(rng, 300.0, 150.0, 0.18).also { scale(it, 0.5) }
+        val x = Synth.sequence(*parts.toTypedArray())
+        return Synth.finish(room(pcm(x, bits = 12), 0.5, size = 0.5, wet = 0.22), 0.8 + 0.06 * size)
     }
 
-    private fun peakRatio(a: FloatArray, b: FloatArray): Double {
-        val pb = Synth.peak(b)
-        return if (pb < 1e-9f) 0.0 else (Synth.peak(a) / pb).toDouble()
+    /**
+     * Tetris: a big orchestra hit with a drum and crash, a two-octave chime glissando, then a held
+     * brass chord with a bell ringing over it.
+     */
+    private fun tetris(rng: Rng, root: Int): FloatArray {
+        val parts = ArrayList<Pair<Double, FloatArray>>()
+        // The hit: a stack of detuned saws, filter snapping shut, plus a noise burst and a tom.
+        parts += 0.0 to orchestraHit(rng, intArrayOf(root - 12, root - 5, root, root + 4, root + 7, root + 12))
+        parts += 0.0 to tom(rng, 360.0, 140.0, 0.28).also { scale(it, 0.6) }
+        parts += 0.0 to crash(rng, 1.0).also { scale(it, 0.14) }
+        // The glissando.
+        val gl = 0.1
+        val step = 0.028
+        for (i in 0 until 12) parts += gl + i * step to chime((root + 12 + pent[i]).toDouble(), 0.28).also { scale(it, 0.45 + 0.03 * i) }
+        // The landing.
+        val land = gl + 12 * step
+        parts += land to brassChord(intArrayOf(root, root + 4, root + 7, root + 12), 0.55, 0.35).also { scale(it, 0.75) }
+        parts += land to chime(root + 36.0, 1.1).also { scale(it, 0.7) }
+        parts += land to chime(root + 31.0, 0.9).also { scale(it, 0.4) }
+        parts += land to tom(rng, 300.0, 150.0, 0.2).also { scale(it, 0.45) }
+        parts += land to crash(rng, 1.1).also { scale(it, 0.12) }
+        parts += 0.0 to shimmer(rng, land + 0.6).also { scale(it, 0.12) }
+        val x = Synth.sequence(*parts.toTypedArray())
+        return Synth.finish(room(pcm(x, bits = 12), 0.9, size = 0.6, wet = 0.25), 1.05)
+    }
+
+    /** T-spin: a rising whoosh answered by a two-note "kirin" chime. */
+    private fun tSpin(rng: Rng): FloatArray {
+        val whoosh = Synth.shape(
+            Synth.svf(Synth.noise(0.24, rng), Synth.FilterMode.BAND, 2.5, Synth.expRamp(700.0, 6500.0, 0.22)),
+            Synth.swell(0.16, 0.24),
+        )
+        val x = Synth.sequence(
+            0.0 to whoosh.also { scale(it, 0.5) },
+            0.16 to chime(91.0, 0.4),
+            0.24 to chime(98.0, 0.5).also { scale(it, 0.8) },
+        )
+        return Synth.finish(room(pcm(x, bits = 12), 0.4, wet = 0.2), 0.85)
+    }
+
+    /** Combo: a bright ding (the player raises its pitch as the combo grows). */
+    private fun combo(): FloatArray {
+        val x = Synth.sequence(0.0 to chime(88.0, 0.4), 0.0 to chime(100.0, 0.25).also { scale(it, 0.35) })
+        return Synth.finish(room(pcm(x, bits = 12), 0.3, wet = 0.18), 0.75)
+    }
+
+    // ------------------------------------------------------------------ jingles
+
+    /** Level up: a cheerful original pulse-lead jingle with a brass chord and sparkle to finish. */
+    private fun levelUp(rng: Rng): FloatArray {
+        val parts = ArrayList<Pair<Double, FloatArray>>()
+        val notes = doubleArrayOf(72.0, 76.0, 79.0, 84.0, 79.0, 84.0)
+        val times = doubleArrayOf(0.0, 0.075, 0.15, 0.225, 0.33, 0.405)
+        for (i in notes.indices) {
+            val last = i == notes.lastIndex
+            val len = if (last) 0.45 else 0.07
+            parts += times[i] to lead(notes[i], len + 0.1, len, vibrato = last)
+            if (last) parts += times[i] to lead(notes[i] - 5.0, len + 0.1, len, vibrato = true).also { scale(it, 0.55) }
+        }
+        val end = times.last()
+        parts += end to brassChord(intArrayOf(60, 64, 67, 72), 0.4, 0.25).also { scale(it, 0.5) }
+        parts += end to chime(96.0, 0.6).also { scale(it, 0.4) }
+        parts += 0.225 to tom(rng, 280.0, 150.0, 0.15).also { scale(it, 0.35) }
+        parts += end to tom(rng, 300.0, 150.0, 0.18).also { scale(it, 0.45) }
+        parts += end to crash(rng, 0.7).also { scale(it, 0.08) }
+        val x = Synth.sequence(*parts.toTypedArray())
+        return Synth.finish(room(pcm(x, bits = 12), 0.5, wet = 0.2), 0.95)
+    }
+
+    /** Game over: a falling minor line on the pulse lead, the last note sagging, and a low thud. */
+    private fun gameOver(rng: Rng): FloatArray {
+        val parts = ArrayList<Pair<Double, FloatArray>>()
+        val notes = doubleArrayOf(79.0, 75.0, 72.0, 67.0)
+        val beat = 0.2
+        for (i in notes.indices) {
+            val last = i == notes.lastIndex
+            val len = if (last) 0.75 else beat * 0.85
+            val n = notes[i]
+            val pitch: (Double) -> Double = if (last) {
+                { t -> Synth.midi(n - ((t - 0.3).coerceIn(0.0, 0.5) * 2.0)) }
+            } else {
+                { _ -> Synth.midi(n) }
+            }
+            parts += i * beat to leadWith(pitch, len + 0.15, len)
+            parts += i * beat to lead(n - 12.0, beat, beat * 0.6).also { scale(it, 0.35) }
+        }
+        parts += notes.lastIndex * beat to tom(rng, 240.0, 140.0, 0.3).also { scale(it, 0.55) }
+        val x = Synth.sequence(*parts.toTypedArray())
+        return Synth.finish(room(pcm(x, bits = 12), 0.6, wet = 0.2), 0.85)
+    }
+
+    // ------------------------------------------------------------------ instruments
+
+    private val SQUARE: (Int) -> Double = { k -> if (k % 2 == 1) 1.0 / k else 0.0 }
+    private val PULSE25: (Int) -> Double = { k -> sin(PI * k * 0.25) / k }
+    private val SAW: (Int) -> Double = { k -> 1.0 / k }
+
+    /**
+     * A band-limited oscillator built from harmonics (amplitude of harmonic k by [harm]), so it
+     * stays clean at any pitch. [freq] gives the pitch at each moment.
+     */
+    private fun osc(seconds: Double, freq: (Double) -> Double, harm: (Int) -> Double, maxHz: Double = 10_000.0): FloatArray {
+        val out = Synth.silence(seconds)
+        val amps = DoubleArray(64) { if (it == 0) 0.0 else harm(it) }
+        var ph = 0.0
+        for (i in out.indices) {
+            val f = freq(i / SR)
+            val n = min(63, (maxHz / f).toInt())
+            var s = 0.0
+            for (k in 1..n) {
+                val a = amps[k]
+                if (a != 0.0) s += a * sin(k * ph)
+            }
+            out[i] = s.toFloat()
+            ph += 2.0 * PI * f / SR
+            if (ph > 2.0 * PI) ph -= 2.0 * PI
+        }
+        return out
+    }
+
+    /** A two-operator FM chime: bright, glassy attack that mellows as it rings. */
+    private fun chime(note: Double, seconds: Double): FloatArray {
+        val f = Synth.midi(note)
+        // High notes get less modulation, so the sidebands stay below the Nyquist limit.
+        val depth = min(1.0, 1400.0 / f)
+        val bright = Synth.fm(seconds, { f }, ratio = 3.5, index = { t -> depth * (0.4 + 2.6 * exp(-t / 0.05)) })
+        val body = Synth.fm(seconds, { f * 2.0 }, ratio = 1.0, index = { t -> 0.8 * exp(-t / 0.1) })
+        val x = mixOf(bright to 1.0, body to 0.25)
+        return Synth.shape(x, Synth.hit(0.0008, seconds))
+    }
+
+    /** The pulse lead for jingles, with a soft attack and a driver-style delayed vibrato. */
+    private fun lead(note: Double, seconds: Double, gate: Double, vibrato: Boolean = false): FloatArray {
+        val f = Synth.midi(note)
+        val pitch: (Double) -> Double = if (vibrato) {
+            { t -> if (t < 0.12) f else f * (1.0 + 0.006 * sin(2.0 * PI * 6.0 * (t - 0.12))) }
+        } else {
+            { _ -> f }
+        }
+        return leadWith(pitch, seconds, gate)
+    }
+
+    private fun leadWith(pitch: (Double) -> Double, seconds: Double, gate: Double): FloatArray {
+        val x = osc(seconds, pitch, PULSE25, maxHz = 7000.0)
+        Synth.shape(x) { t ->
+            val a = if (t < 0.004) t / 0.004 else 0.65 + 0.35 * exp(-(t - 0.004) / 0.06)
+            if (t > gate) a * exp(-(t - gate) / 0.035) else a
+        }
+        return Synth.lowpass(x, 6000.0)
+    }
+
+    /** Sampled-brass style chord: saws with a filter that opens on the attack. */
+    private fun brassChord(notes: IntArray, hold: Double, release: Double): FloatArray {
+        val seconds = hold + release + 0.05
+        val sum = Synth.silence(seconds)
+        for ((k, n) in notes.withIndex()) {
+            val f = Synth.midi(n.toDouble()) * (1.0 + 0.002 * (k - notes.size / 2.0))
+            Synth.mix(sum, osc(seconds, { f }, SAW, maxHz = 8000.0), gain = 1f / notes.size)
+        }
+        val filtered = Synth.svf(sum, Synth.FilterMode.LOW, 0.9) { t -> 1200.0 + 3000.0 * exp(-t / 0.08) }
+        return Synth.shape(filtered) { t ->
+            val a = if (t < 0.012) t / 0.012 else 0.75 + 0.25 * exp(-(t - 0.012) / 0.08)
+            if (t > hold) a * exp(-(t - hold) / (release / 3.0)) else a
+        }
+    }
+
+    /** An orchestra-hit style stab: detuned saw stack, a filter snapping shut, a noise burst. */
+    private fun orchestraHit(rng: Rng, notes: IntArray): FloatArray {
+        val seconds = 0.5
+        val sum = Synth.silence(seconds)
+        for (n in notes) for (d in doubleArrayOf(-0.004, 0.004)) {
+            val f = Synth.midi(n.toDouble()) * (1.0 + d)
+            Synth.mix(sum, osc(seconds, { f }, SAW, maxHz = 9000.0), gain = 1f / (notes.size * 2))
+        }
+        val filtered = Synth.svf(sum, Synth.FilterMode.LOW, 1.1) { t -> 900.0 + 6000.0 * exp(-t / 0.06) }
+        val shaped = Synth.shape(filtered, Synth.hit(0.002, 0.4))
+        val burst = env(Synth.bandpass(Synth.noise(0.1, rng), 1600.0, 0.8), 0.0005, 0.07)
+        return mixOf(shaped to 1.0, burst to 0.35)
+    }
+
+    private fun tom(rng: Rng, from: Double, to: Double, seconds: Double): FloatArray {
+        val body = env(Synth.tone(seconds, Synth.glide(from, to, 0.025)), 0.0005, seconds * 0.8)
+        val stick = env(Synth.bandpass(Synth.noise(0.01, rng), 2500.0, 1.0), 0.0002, 0.006)
+        return pcm(mixOf(body to 1.0, stick to 0.25), bits = 8)
+    }
+
+    private fun crash(rng: Rng, seconds: Double): FloatArray {
+        val n = Synth.highpass(Synth.highpass(Synth.noise(seconds, rng), 5500.0), 5500.0)
+        return pcm(env(n, 0.002, seconds), bits = 8)
+    }
+
+    /** A soft high sparkle wash that rises in brightness. */
+    private fun shimmer(rng: Rng, seconds: Double): FloatArray {
+        val n = Synth.svf(Synth.noise(seconds, rng), Synth.FilterMode.BAND, 3.0, Synth.expRamp(3500.0, 9000.0, seconds))
+        return Synth.shape(n, Synth.swell(seconds * 0.4, seconds))
+    }
+
+    // ------------------------------------------------------------------ the board
+
+    /**
+     * Store [x] the way the sound board stored a sample: at [rate] Hz and [bits] bits, played back
+     * with linear interpolation. The level is normalised first, so quantising always has the same
+     * grain.
+     */
+    private fun pcm(x: FloatArray, rate: Double = PCM_RATE, bits: Int = 12): FloatArray {
+        val pre = Synth.lowpass(Synth.lowpass(x, rate * 0.42), rate * 0.42)
+        val p = Synth.peak(pre).coerceAtLeast(1e-9f)
+        val q = ((1 shl (bits - 1)) - 1).toFloat()
+        val step = SR / rate
+        val nSrc = (x.size / step).toInt() + 2
+        val src = FloatArray(nSrc) { j ->
+            val idx = min(x.size - 1, (j * step).toInt())
+            round(pre[idx] / p * q) / q
+        }
+        val out = FloatArray(x.size)
+        for (i in out.indices) {
+            val pos = i / step
+            val j = pos.toInt()
+            val frac = (pos - j).toFloat()
+            val a = src[min(j, nSrc - 1)]
+            val b = src[min(j + 1, nSrc - 1)]
+            out[i] = (a + (b - a) * frac) * p
+        }
+        return out
+    }
+
+    /** The effects DSP's short room. */
+    private fun room(x: FloatArray, seconds: Double, size: Double = 0.35, wet: Double = 0.15): FloatArray =
+        Synth.reverb(x, seconds, size = size, damp = 0.45, wet = wet)
+
+    // ------------------------------------------------------------------ helpers
+
+    /**
+     * Gentle saturation, like a drum sample recorded hot: rounds off the very first peak so short
+     * hits sound punchier at the same peak level.
+     */
+    private fun drive(x: FloatArray, amount: Double): FloatArray {
+        val p = Synth.peak(x).coerceAtLeast(1e-9f)
+        val norm = kotlin.math.tanh(amount)
+        return FloatArray(x.size) { (kotlin.math.tanh(amount * x[it] / p) / norm).toFloat() }
+    }
+
+    private fun env(x: FloatArray, attack: Double, t60: Double): FloatArray = Synth.shape(x, Synth.hit(attack, t60))
+
+    /** Mix parts, each first normalised to peak 1 and then scaled by its weight. */
+    private fun mixOf(vararg parts: Pair<FloatArray, Double>): FloatArray {
+        val out = FloatArray(parts.maxOf { it.first.size })
+        for ((x, w) in parts) {
+            val p = Synth.peak(x)
+            if (p <= 0f) continue
+            Synth.mix(out, x, gain = (w / p).toFloat())
+        }
+        return out
     }
 
     private fun scale(x: FloatArray, g: Double) {

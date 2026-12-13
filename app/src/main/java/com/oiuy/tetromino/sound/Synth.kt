@@ -316,24 +316,69 @@ internal object Synth {
 
     fun peak(x: FloatArray): Float = x.maxOfOrNull { abs(it) } ?: 0f
 
+    /** Every finished sound peaks at or below this: -12 dBFS, leaving room for several to overlap. */
+    const val PEAK_CEILING = 0.25f
+
+    /** Small phone speakers can't move air below about this; energy under it only makes them distort. */
+    const val SPEAKER_HIGH_PASS = 130.0
+
+    /** Short-term loudness (RMS over [LOUDNESS_WINDOW]) that a sound with weight 0.8 is matched to. */
+    const val TARGET_LOUDNESS = 0.055
+
+    const val LOUDNESS_WINDOW = 0.05
+
     /**
-     * Ready a sound for playback: block DC, scale so the loudest sample is [peak] (0..1),
-     * cut trailing near-silence and add short fades so nothing clicks.
+     * Short-term loudness: the RMS of the loudest [LOUDNESS_WINDOW]-second stretch. Sounds are
+     * matched on this rather than on their peaks, so a click and a chord sound about as loud.
      */
-    fun finish(x: FloatArray, peak: Double = 0.8): FloatArray {
-        val hp = highpass(x, 25.0)
-        val p = peak(hp)
-        if (p > 0f) {
-            val g = (peak / p).toFloat()
-            for (i in hp.indices) hp[i] *= g
+    fun loudness(x: FloatArray): Double {
+        val w = samples(LOUDNESS_WINDOW).coerceAtMost(x.size).coerceAtLeast(1)
+        val hop = (w / 5).coerceAtLeast(1)
+        var sum = 0.0
+        for (i in 0 until w) sum += x[i].toDouble() * x[i]
+        var best = sum
+        var i = 0
+        while (i + w + hop <= x.size) {
+            for (j in 0 until hop) {
+                val out = x[i + j].toDouble()
+                val inn = x[i + w + j].toDouble()
+                sum += inn * inn - out * out
+            }
+            i += hop
+            if (sum > best) best = sum
         }
-        // Trim below about -66 dB of full scale, keeping 20 ms of tail.
+        return kotlin.math.sqrt(best.coerceAtLeast(0.0) / w)
+    }
+
+    /**
+     * Ready a sound for playback. Every soundscape goes through here, so this is where the game
+     * protects small speakers and keeps headroom:
+     * - a steep high-pass at [SPEAKER_HIGH_PASS] removes sub-bass (and DC) that phone speakers
+     *   only distort on;
+     * - the sound is matched by loudness, not peak: [weight] (about 0.3 to 1; 0.8 is a normal
+     *   sound) scales [TARGET_LOUDNESS];
+     * - the peak is then capped at [PEAK_CEILING] (-12 dBFS), so several sounds can play at once
+     *   without the sum clipping;
+     * - trailing near-silence is cut and short fades are added so nothing clicks.
+     */
+    fun finish(x: FloatArray, weight: Double = 0.8): FloatArray {
+        val hp = highpass(highpass(x, SPEAKER_HIGH_PASS), SPEAKER_HIGH_PASS)
+        val p = peak(hp)
+        if (p <= 0f) return hp.copyOf(minOf(hp.size, samples(0.02)))
+        for (i in hp.indices) hp[i] /= p
+        // Trim below about -70 dB of the sound's own peak, keeping 20 ms of tail.
         var end = hp.size
-        while (end > 1 && abs(hp[end - 1]) < 5e-4f) end--
+        while (end > 1 && abs(hp[end - 1]) < 3e-4f) end--
         end = minOf(hp.size, end + samples(0.02))
         val out = hp.copyOf(end)
         fadeIn(out, 0.0001)
         fadeOut(out, 0.008)
+        val loud = loudness(out)
+        var gain = if (loud > 1e-9) TARGET_LOUDNESS * (weight / 0.8) / loud else 1.0
+        val outPeak = peak(out)
+        if (outPeak * gain > PEAK_CEILING) gain = PEAK_CEILING / outPeak.toDouble()
+        val g = gain.toFloat()
+        for (i in out.indices) out[i] *= g
         return out
     }
 
