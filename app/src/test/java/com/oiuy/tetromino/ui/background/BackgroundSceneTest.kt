@@ -232,6 +232,23 @@ class BackgroundSceneTest {
         assertEquals(1f, s.themeFade, 1e-6f)
     }
 
+    @Test fun theBackgroundFollowsTheBlockStyleNotTheLevelNumber() {
+        val s = BackgroundScene(Random(3), count = 12)
+        val voxel = BackgroundThemes.forStyle(com.oiuy.tetromino.ui.TileStyle.VOXEL)
+        s.setLevel(1, com.oiuy.tetromino.ui.TileStyle.VOXEL.ordinal)
+        assertTrue(s.kinds.all { it in voxel.kinds })
+        // Same level, new game with another style: the theme still changes.
+        val candy = BackgroundThemes.forStyle(com.oiuy.tetromino.ui.TileStyle.CANDY)
+        s.setLevel(1, com.oiuy.tetromino.ui.TileStyle.CANDY.ordinal)
+        assertTrue(s.kinds.all { it in candy.kinds })
+        repeat(120) { s.advance(1.0 / 60) }
+        // A picked style keeps its theme when the level goes up; only the motion changes.
+        val kinds = s.kinds.copyOf()
+        s.setLevel(2, com.oiuy.tetromino.ui.TileStyle.CANDY.ordinal)
+        assertArrayEquals(kinds, s.kinds)
+        assertEquals(1f, s.themeFade, 0f)
+    }
+
     @Test fun higherLevelsMoveTheBackgroundFaster() {
         assertEquals(1.0, BackgroundScene.motionFor(1), 1e-9)
         for (l in 1 until 13) assertTrue(BackgroundScene.motionFor(l + 1) > BackgroundScene.motionFor(l))
