@@ -223,10 +223,10 @@ class BackgroundSceneTest {
         assertEquals(1f, s.themeFade, 0f)
         val first = BackgroundThemes.forLevel(1).kinds
         assertTrue(s.kinds.all { it in first })
-        s.setLevel(4)
+        s.setLevel(7)
         assertTrue("fading in", s.themeFade < 0.01f)
         assertTrue(s.previousKinds.all { it in first })
-        val blocks = BackgroundThemes.forLevel(4).kinds
+        val blocks = BackgroundThemes.forLevel(7).kinds
         assertTrue(s.kinds.all { it in blocks })
         repeat(120) { s.advance(1.0 / 60) }
         assertEquals(1f, s.themeFade, 1e-6f)

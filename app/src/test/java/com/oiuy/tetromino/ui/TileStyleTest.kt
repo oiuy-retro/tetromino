@@ -20,4 +20,10 @@ class TileStyleTest {
             assertNotEquals(BackgroundThemes.forLevel(level), BackgroundThemes.forLevel(level + 1))
         }
     }
+
+    @Test fun thereAreManyStylesThatEndOnTheModernLook() {
+        assertTrue(TileStyle.entries.size >= 12)
+        assertEquals(TileStyle.MODERN, TileStyle.entries.last())
+        assertEquals(TileStyle.entries.size, TileStyle.entries.map { it.label }.toSet().size)
+    }
 }

@@ -67,19 +67,32 @@ private fun cells(filled: List<Pair<Int, Int>>, w: Int, h: Int): FloatArray {
 data class BackgroundTheme(val kinds: List<ShapeKind>, val hueStart: Float, val hueSpan: Float, val saturation: Float)
 
 object BackgroundThemes {
+    /** One theme per [com.oiuy.tetromino.ui.TileStyle], in the same order. */
     val all: List<BackgroundTheme> = listOf(
         // Phosphor screens: soft green dots and squares.
         BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.SQUARE), 105f, 45f, 0.55f),
+        // Terminal: amber bars and squares.
+        BackgroundTheme(listOf(ShapeKind.BAR, ShapeKind.SQUARE), 30f, 20f, 0.6f),
         // Vector neon: thin, sharp shapes in cyan and magenta.
         BackgroundTheme(listOf(ShapeKind.TRIANGLE, ShapeKind.DIAMOND, ShapeKind.STAR), 180f, 140f, 0.6f),
+        // Teletext: chunky blocks in bold primaries.
+        BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.TEE, ShapeKind.ZIG), 0f, 360f, 0.7f),
         // Cabinet bevels: chunky polygons in warm colours.
         BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.HEXAGON, ShapeKind.OCTAGON), 5f, 50f, 0.5f),
+        // Raster CRT: glowing dots and hexagons in magenta and violet.
+        BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.HEXAGON), 270f, 60f, 0.55f),
         // 8-bit: falling blocks in every colour.
         BackgroundTheme(listOf(ShapeKind.TEE, ShapeKind.ELL, ShapeKind.ZIG, ShapeKind.BAR), 0f, 360f, 0.5f),
         // Handheld LCD: olive crosses, dots and squares.
         BackgroundTheme(listOf(ShapeKind.CROSS, ShapeKind.CIRCLE, ShapeKind.SQUARE), 65f, 25f, 0.45f),
+        // Isometric: hexagons and diamonds in cool blues.
+        BackgroundTheme(listOf(ShapeKind.HEXAGON, ShapeKind.DIAMOND), 190f, 60f, 0.5f),
         // 16-bit gloss: sparkles and stars in violet and blue.
         BackgroundTheme(listOf(ShapeKind.SPARKLE, ShapeKind.STAR, ShapeKind.CIRCLE), 220f, 90f, 0.5f),
+        // Faceted gem: diamonds, octagons and sparkles in pinks and reds.
+        BackgroundTheme(listOf(ShapeKind.DIAMOND, ShapeKind.OCTAGON, ShapeKind.SPARKLE), 320f, 60f, 0.55f),
+        // Glass: pale circles and pentagons in aqua.
+        BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.PENTAGON), 170f, 50f, 0.25f),
         // Modern: a mix of everything.
         BackgroundTheme(ShapeKind.entries.toList(), 0f, 360f, 0.35f),
     )
