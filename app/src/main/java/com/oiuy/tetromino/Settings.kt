@@ -1,6 +1,7 @@
 package com.oiuy.tetromino
 
 import android.content.Context
+import com.oiuy.tetromino.sound.Soundscape
 
 /** Persisted options (SharedPreferences). */
 class Settings(context: Context) {
@@ -17,4 +18,9 @@ class Settings(context: Context) {
     var highScore: Long
         get() = prefs.getLong("high_score", 0L)
         set(v) = prefs.edit().putLong("high_score", v).apply()
+
+    /** Chosen sound set; [Soundscape.OFF] for no sound. */
+    var soundscape: Soundscape
+        get() = Soundscape.fromName(prefs.getString("soundscape", null))
+        set(v) = prefs.edit().putString("soundscape", v.name).apply()
 }

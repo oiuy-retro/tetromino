@@ -28,6 +28,16 @@ This is a fan project. It is not affiliated with, endorsed by, or associated wit
 - Pause button: top-right corner. The Pause screen offers Resume, Restart, and Quit to menu.
 - A second finger can tap to rotate while the first is sliding or soft dropping. That second touch does not move or drop the piece.
 
+## Sound
+
+Options > Sound picks one of three soundscapes, or Off. The choice is saved on the device.
+
+- **Zen:** stones and wood. Soft drop is two stones clacking, a hard drop is a stone struck down on a thick wooden game board, line clears are gravel being raked (single and double) or water being moved (triple and Tetris), and singing bowls mark combos, level-ups and the end of the game.
+- **Arcade:** bright two-operator FM blips, zaps and jingles in the spirit of 80s and 90s arcade cabinets.
+- **Crystal:** glass chimes and a soft marimba in a bright hall, all in one pentatonic scale so overlapping sounds stay in tune.
+
+Every sound is synthesised by the app's own code (`app/src/main/java/com/oiuy/tetromino/sound`), so there are no recorded samples. The first time a soundscape is chosen it takes a moment to make, then it loads from the cache. Sounds play as game sound effects at media volume. The game never asks for audio focus, so music, podcasts and calls in other apps keep playing underneath; choose Off for silence.
+
 A gesture is locked to the first direction the finger clearly moves in (past Android's touch slop). A sideways drag never soft-drops, hard-drops, or holds, and a vertical drag never shifts the piece. A short, slow vertical wiggle does nothing. After a piece locks, a held soft drop ends; start a new drag for the next piece.
 
 A tap rotates as soon as the finger lifts, as long as it never moved past the touch slop. There is no tap timeout. A rotate entered in the 120 milliseconds before the next piece appears is applied when that piece spawns.
@@ -70,7 +80,7 @@ The release APK is written under `app/build/outputs/apk/release/`. Keep the keys
 ## Limitations
 
 - The screen is portrait only.
-- There is no sound or music.
+- There is no music, only sound effects.
 - A game in progress is not saved if the system kills the app.
 - Graphics are plain coloured blocks with a simple ghost outline.
 

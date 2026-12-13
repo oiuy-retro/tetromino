@@ -36,6 +36,7 @@ class HapticScheduler {
                 now, event.lines, event.result?.combo ?: 0, event.strength, event.result?.perfectClear == true,
             )
             is GameEvent.TSpinScored -> clear(now, 0, event.result.combo, ClearStrength.of(event.result), false)
+            else -> {}
         }
     }
 
