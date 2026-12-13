@@ -2,6 +2,10 @@ package com.oiuy.tetromino.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -10,8 +14,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.oiuy.tetromino.Settings
+import com.oiuy.tetromino.sound.GameSounds
+import com.oiuy.tetromino.sound.Soundscape
 
 private enum class Screen { START, OPTIONS, GAME }
 
@@ -21,6 +31,7 @@ val Bg = Color(0xFF101018)
 fun TetrominoApp(settings: Settings) {
     MaterialTheme(colorScheme = darkColorScheme()) {
         var screen by remember { mutableStateOf(Screen.START) }
+        val sounds = rememberGameSounds(settings)
         Box(Modifier.fillMaxSize().background(Bg).safeDrawingPadding()) {
             when (screen) {
                 Screen.START -> StartScreen(
@@ -30,12 +41,32 @@ fun TetrominoApp(settings: Settings) {
                 )
                 Screen.OPTIONS -> {
                     BackHandler { screen = Screen.START }
-                    OptionsScreen(settings, onBack = { screen = Screen.START })
+                    OptionsScreen(settings, sounds, onBack = { screen = Screen.START })
                 }
-                Screen.GAME -> GameScreen(settings, onExit = { screen = Screen.START })
+                Screen.GAME -> GameScreen(settings, sounds, onExit = { screen = Screen.START })
             }
         }
     }
+}
+
+/** One sound player for the whole app, set to the saved soundscape and silenced in the background. */
+@Composable
+private fun rememberGameSounds(settings: Settings): GameSounds {
+    val context = LocalContext.current
+    val sounds = remember { GameSounds(context.applicationContext) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(sounds, lifecycleOwner) {
+        sounds.setSoundscape(settings.soundscape)
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) sounds.stopAll()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            sounds.release()
+        }
+    }
+    return sounds
 }
 
 @Composable
@@ -61,10 +92,11 @@ private fun StartScreen(highScore: Long, onStart: () -> Unit, onOptions: () -> U
 }
 
 @Composable
-private fun OptionsScreen(settings: Settings, onBack: () -> Unit) {
+private fun OptionsScreen(settings: Settings, sounds: GameSounds, onBack: () -> Unit) {
     var cw by remember { mutableStateOf(settings.tapRotatesClockwise) }
     var level by remember { mutableIntStateOf(settings.startLevel) }
-    Column(Modifier.fillMaxSize().padding(24.dp)) {
+    var scape by remember { mutableStateOf(settings.soundscape) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
         Text("Options", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color.White)
         Spacer(Modifier.height(24.dp))
         Text("Tap rotates", color = Color.White, fontSize = 18.sp)
@@ -83,6 +115,38 @@ private fun OptionsScreen(settings: Settings, onBack: () -> Unit) {
             valueRange = 1f..15f,
             steps = 13,
         )
+        Spacer(Modifier.height(24.dp))
+        Text("Sound", color = Color.White, fontSize = 18.sp)
+        Text(
+            "Plays over your music or podcasts without pausing them, at media volume.",
+            color = Color.Gray, fontSize = 13.sp,
+        )
+        Spacer(Modifier.height(4.dp))
+        for (option in Soundscape.entries) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .selectable(
+                        selected = scape == option,
+                        role = Role.RadioButton,
+                        onClick = {
+                            scape = option
+                            settings.soundscape = option
+                            sounds.setSoundscape(option)
+                            sounds.preview()
+                        },
+                    )
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = scape == option, onClick = null)
+                Spacer(Modifier.width(8.dp))
+                Column {
+                    Text(option.label, color = Color.White)
+                    if (option != Soundscape.OFF) Text(option.description, color = Color.Gray, fontSize = 13.sp)
+                }
+            }
+        }
         Spacer(Modifier.height(32.dp))
         Button(onClick = onBack) { Text("Back") }
     }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Sound: three soundscapes to choose from in Options, or Off. Zen has stones clacking on soft drop, a stone struck down on a wooden board on hard drop, raked gravel for singles and doubles and moving water for triples and Tetrises. Arcade has bright FM-synth blips and jingles. Crystal has glass chimes and marimba in one scale. Every move, rotate, soft drop, lock, hard drop, hold, clear, T-spin, combo step, level-up and game over has its own sound; bigger clears and longer drops are louder, and combos climb a scale. All sounds are made by the app's own synthesiser, with no recorded samples. They play over other apps' audio without pausing it (the game never requests audio focus). Zen is on by default.
 - First-slide play aid: the extra time on the row is now at least 500 milliseconds (was 250). Levels 1 to 3 keep one extra row-time, which is already longer; from level 4 up the extra time is 500 milliseconds.
 - While that extra time runs, the piece no longer sits still on its row. It glides down evenly and reaches the next row exactly when gravity moves it there, then falls normally. The glide is only how the piece is drawn: collision, locking, the lock delay, the 15-move limit and scoring still use whole rows. It stops during soft drop, and the piece is drawn on its row whenever the row below is blocked.
 

@@ -110,6 +110,10 @@ class Game(
         private set
     /** Presentation events (line clears, ...) for reactive visuals. The UI drains these each frame. */
     val events = GameEventQueue()
+    /** Set by [hardDrop] so [lock] knows not to report a plain [GameEvent.Locked]. */
+    private var lockingFromHardDrop = false
+    /** Level reached by the clear being scored; reported with that clear's [GameEvent.LinesCleared]. */
+    private var pendingLevelUp: Int? = null
 
     /** Presentation-only animation; null when no line-clear animation is playing. */
     var lineClearEffect: LineClearEffect? = null
@@ -237,12 +241,14 @@ class Game(
         if (pendingSpawn != null) {
             // Initial Hold: remember the press and apply it when the next piece appears.
             bufferedHold = true
+            events.push(GameEvent.Held)
             return true
         }
         val cur = current ?: return false
         val previous = hold
         hold = cur.type
         canHold = false
+        events.push(GameEvent.Held)
         spawn(previous ?: bag.next())
         return true
     }
@@ -276,6 +282,7 @@ class Game(
         lastMoveWasRotation = false
         onPieceMoved()
         applyFirstSlideGrace()
+        events.push(GameEvent.Moved)
         return true
     }
 
@@ -333,6 +340,7 @@ class Game(
         if (state != GameState.PLAYING) return false
         if (!stepDown()) return false
         score += 1
+        events.push(GameEvent.SoftDropped)
         return true
     }
 
@@ -359,6 +367,7 @@ class Game(
     fun hardDrop() {
         if (state != GameState.PLAYING || current == null || pendingSpawn != null) return
         val start = current!!
+        lockingFromHardDrop = true
         var rows = 0
         while (stepDown()) rows++
         score += 2L * rows
@@ -517,7 +526,7 @@ class Game(
         var guard = HEIGHT
         while (gravityTimer >= interval && guard-- > 0) {
             if (!stepDown()) { gravityTimer = 0.0; break }
-            if (soft) score += 1
+            if (soft) { score += 1; events.push(GameEvent.SoftDropped) }
             gravityTimer -= interval
         }
         if (isGrounded()) {
@@ -552,10 +561,14 @@ class Game(
     }
 
     private fun lock(slide: HardDropEffect? = null) {
+        val fromHardDrop = lockingFromHardDrop
+        lockingFromHardDrop = false
         val cur = current ?: return
         val tSpin = detectTSpin()
         val snapshot = if (slide != null) Array(HEIGHT) { y -> board[y].copyOf() } else null
         for (c in cur.cells()) board[c.y][c.x] = cur.type
+        // A hard drop reports its own landing (HardDropLanded) when the slide ends.
+        if (!fromHardDrop) events.push(GameEvent.Locked)
         piecesPlaced++
         current = null
         graceGlideStart = null
@@ -611,6 +624,8 @@ class Game(
         lineClearEffect = effect
         entryDelayRemaining = effect.duration
         events.push(GameEvent.LinesCleared(effect.rowsCleared, effect.result, effect.centerRow))
+        pendingLevelUp?.let { events.push(GameEvent.LevelUp(it)) }
+        pendingLevelUp = null
     }
 
     private fun finishEntryDelay() {
@@ -663,12 +678,14 @@ class Game(
         score += points
         lines += cleared
         level = startLevel + lines / 10
+        if (level > lvl) pendingLevelUp = level
         lastClear = if (cleared > 0 || tSpin != TSpin.NONE)
             ClearResult(cleared, tSpin, b2bApplied, combo.coerceAtLeast(0), perfect, points)
         else lastClear
     }
 
     private fun endGame(reason: String) {
+        if (state != GameState.OVER) events.push(GameEvent.GameOver)
         state = GameState.OVER
         gameOverReason = reason
         softDropping = false
@@ -694,6 +711,7 @@ class Game(
     internal fun debugSetLevel(l: Int) { level = l }
     private fun cancelEntryDelay() {
         pendingSpawn = null
+        pendingLevelUp = null
         bufferedHold = false
         lineClearEffect = null
         entryDelayRemaining = 0.0

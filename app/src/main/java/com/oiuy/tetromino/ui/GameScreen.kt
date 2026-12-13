@@ -59,6 +59,7 @@ import com.oiuy.tetromino.game.HardDropEffect
 import com.oiuy.tetromino.game.LineClearEffect
 import com.oiuy.tetromino.game.PieceType
 import com.oiuy.tetromino.game.TSpin
+import com.oiuy.tetromino.sound.GameSounds
 import com.oiuy.tetromino.ui.background.BackgroundScene
 import com.oiuy.tetromino.ui.background.BackgroundSceneCanvas
 import kotlinx.coroutines.isActive
@@ -75,6 +76,7 @@ fun GameScreen(
     highScore: Long,
     onHighScore: (Long) -> Unit,
     onExit: () -> Unit,
+    sounds: GameSounds? = null,
 ) {
     var gameId by remember { mutableIntStateOf(0) }
     val game = remember(gameId) { Game(startLevel = startLevel) }
@@ -104,9 +106,11 @@ fun GameScreen(
                     popups.onEvent(it)
                     kick.onEvent(it)
                     hapticPlan.onEvent(it, clock)
+                    sounds?.onEvent(it, clock)
                 }
                 if (game.state == GameState.PAUSED) {
                     hapticPlan.cancel()
+                    sounds?.cancelPending()
                 } else {
                     scene.setParallaxTarget(parallaxFor(game))
                     scene.advance(dt)
@@ -122,6 +126,9 @@ fun GameScreen(
             }
         }
     }
+
+    // Sounds still waiting to start (a level-up chime, a combo note) never outlive the game screen.
+    DisposableEffect(sounds) { onDispose { sounds?.cancelPending() } }
 
     GameLifecycleEffect(
         game = game,
@@ -167,13 +174,14 @@ private fun parallaxFor(game: Game): Float {
  * Kept so existing call sites that pass [com.oiuy.tetromino.Settings] still compile.
  */
 @Composable
-fun GameScreen(settings: com.oiuy.tetromino.Settings, onExit: () -> Unit) {
+fun GameScreen(settings: com.oiuy.tetromino.Settings, sounds: GameSounds? = null, onExit: () -> Unit) {
     GameScreen(
         startLevel = settings.startLevel,
         tapRotatesClockwise = settings.tapRotatesClockwise,
         highScore = settings.highScore,
         onHighScore = { settings.highScore = it },
         onExit = onExit,
+        sounds = sounds,
     )
 }
 
