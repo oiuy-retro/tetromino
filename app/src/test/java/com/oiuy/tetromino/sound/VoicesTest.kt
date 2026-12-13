@@ -42,6 +42,19 @@ class VoicesTest {
         for ((_, voices) in scapes) for (id in SoundId.entries) assertTrue(voices.pitchJitter(id) in 0f..0.1f)
     }
 
+    @Test fun levelsAndVolumeJitterStayInRange() {
+        for ((_, voices) in scapes) for (id in SoundId.entries) {
+            assertTrue(voices.level(id) in 0.1f..1f)
+            assertTrue(voices.volumeJitter(id) in 0f..0.5f)
+        }
+    }
+
+    @Test fun walkingSoundsHaveSeveralNotes() {
+        for ((_, voices) in scapes) for (id in SoundId.entries) {
+            if (voices.walksTakes(id)) assertTrue("$id", voices.variants(id) >= 3)
+        }
+    }
+
     @Test fun wavHeaderDescribesMono16Bit() {
         val bytes = Wav.encode(floatArrayOf(0f, 1f, -1f), 44_100)
         assertEquals("RIFF", String(bytes, 0, 4))
