@@ -32,11 +32,11 @@ This is a fan project. It is not affiliated with, endorsed by, or associated wit
 
 Options > Sound picks one of three soundscapes, or Off. The choice is saved on the device.
 
-- **Zen:** stones and wood. Soft drop is two stones clacking, a hard drop is a stone struck down on a thick wooden game board, line clears are gravel being raked (single and double) or water being moved (triple and Tetris), and singing bowls mark combos, level-ups and the end of the game.
-- **Arcade:** bright two-operator FM blips, zaps and jingles in the spirit of 80s and 90s arcade cabinets.
-- **Crystal:** glass chimes and a soft marimba in a bright hall, all in one pentatonic scale so overlapping sounds stay in tune.
+- **Zen:** go stones and wood, modelled on how the real objects ring. Soft drop is two stones clacking, a hard drop is a stone placed firmly on a thick wooden game board, line clears are gravel being raked (single and double) or a gust of wind through leaves (triple and Tetris), and singing bowls mark combos, level-ups and the end of the game. Each sound has several takes and varies a little in pitch and level every time.
+- **Arcade:** late-80s and early-90s FM sound board style: a four-operator FM voice with frame-stepped arpeggios and bends, 8-bit PCM drums and the warm low-pass of a cabinet amplifier. All phrases are original.
+- **Crystal:** glass chimes and a soft marimba in a bright hall, all in one pentatonic scale so overlapping sounds stay in tune. Moves, rotations, drops and locks step to a neighbouring note each time, so play makes a little tune.
 
-Every sound is synthesised by the app's own code (`app/src/main/java/com/oiuy/tetromino/sound`), so there are no recorded samples. The first time a soundscape is chosen it takes a moment to make, then it loads from the cache. Sounds play as game sound effects at media volume. The game never asks for audio focus, so music, podcasts and calls in other apps keep playing underneath; choose Off for silence.
+Every sound is synthesised by the app's own code (`app/src/main/java/com/oiuy/tetromino/sound`), so there are no recorded samples. The first time a soundscape is chosen it takes a moment to make, then it loads from the cache. Hard drops are kept quiet, since they happen all game. Sounds play as game sound effects at media volume. The game never asks for audio focus, so music, podcasts and calls in other apps keep playing underneath; choose Off for silence.
 
 A gesture is locked to the first direction the finger clearly moves in (past Android's touch slop). A sideways drag never soft-drops, hard-drops, or holds, and a vertical drag never shifts the piece. A short, slow vertical wiggle does nothing. After a piece locks, a held soft drop ends; start a new drag for the next piece.
 

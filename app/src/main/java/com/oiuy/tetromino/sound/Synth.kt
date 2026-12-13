@@ -68,6 +68,75 @@ internal object Synth {
         return out
     }
 
+    /**
+     * The force of a short contact: a half-sine pulse lasting [contact] seconds. Hard materials
+     * meeting touch for a few hundredths of a millisecond and sound bright; softer contacts last
+     * longer and sound duller, which is how real knocks get their tone.
+     */
+    fun pulse(contact: Double, seconds: Double = 0.0): FloatArray {
+        val n = (contact * SR).toInt().coerceAtLeast(1)
+        val out = FloatArray(maxOf(n + 1, samples(seconds)))
+        for (i in 0 until n) out[i] = sin(PI * (i + 0.5) / n).toFloat()
+        return out
+    }
+
+    /**
+     * Drive a bank of resonators (one per [modes] entry) with [excite], like an object being
+     * struck by a real contact. Unlike [strike], the excitation's own spectrum sets how much of
+     * each mode sounds, and each mode starts in step with the hit, so the result has a natural
+     * attack. The output is [seconds] long.
+     */
+    fun resonate(excite: FloatArray, modes: List<Mode>, seconds: Double): FloatArray {
+        val out = silence(seconds)
+        for (m in modes) {
+            if (m.freq <= 20.0 || m.freq >= SR * 0.45) continue
+            val w = TWO_PI * m.freq / SR
+            val r = exp(-LN1000 / (m.t60 * SR))
+            val c1 = 2.0 * r * kotlin.math.cos(w)
+            val c2 = -r * r
+            val b = m.amp * sin(w)
+            var y1 = 0.0
+            var y2 = 0.0
+            var quiet = 0
+            for (i in out.indices) {
+                val x = if (i < excite.size) excite[i].toDouble() else 0.0
+                val y = b * x + c1 * y1 + c2 * y2
+                y2 = y1; y1 = y
+                out[i] += y.toFloat()
+                if (i > excite.size && abs(y) < 1e-6 && abs(y2) < 1e-6) { if (++quiet > 64) break } else quiet = 0
+            }
+        }
+        return out
+    }
+
+    /**
+     * A natural-sounding set of [count] modes spread (log-uniformly, with jitter) between [lo] and
+     * [hi] Hz. Each decays in t60 = [ringAt1k] * (1000 / f)^[damping] seconds, so higher partials
+     * die sooner, as in wood and stone. Levels are random, which is what a real object's are.
+     */
+    fun modeCloud(rng: Rng, count: Int, lo: Double, hi: Double, ringAt1k: Double, damping: Double = 1.0, tilt: Double = 0.0): List<Mode> =
+        List(count) { i ->
+            val u = (i + rng.unit()) / count
+            val f = lo * (hi / lo).pow(u)
+            val t60 = ringAt1k * (1000.0 / f).pow(damping) * rng.range(0.7, 1.3)
+            val amp = rng.range(0.25, 1.0) * (1000.0 / f).pow(tilt)
+            Mode(f, t60, amp)
+        }
+
+    /** Pink-ish noise (about -3 dB per octave), softer and more natural than white. */
+    fun pink(seconds: Double, rng: Rng): FloatArray {
+        val out = FloatArray(samples(seconds))
+        var b0 = 0.0; var b1 = 0.0; var b2 = 0.0
+        for (i in out.indices) {
+            val w = rng.next().toDouble()
+            b0 = 0.99765 * b0 + w * 0.0990460
+            b1 = 0.96300 * b1 + w * 0.2965164
+            b2 = 0.57000 * b2 + w * 1.0526913
+            out[i] = ((b0 + b1 + b2 + w * 0.1848) * 0.25).toFloat()
+        }
+        return out
+    }
+
     /** White noise in -1..1. */
     fun noise(seconds: Double, rng: Rng): FloatArray = FloatArray(samples(seconds)) { rng.next() }
 
