@@ -32,7 +32,7 @@ This is a fan project. It is not affiliated with, endorsed by, or associated wit
 
 Options > Sound picks one of three soundscapes, or Off. The choice is saved on the device.
 
-- **Zen:** go stones and wood, modelled on how the real objects ring. Soft drop is two stones clacking, a hard drop is a stone placed firmly on a thick wooden game board, line clears are gravel being raked (single and double) or a gust of wind through leaves (triple and Tetris), and singing bowls mark combos, level-ups and the end of the game. Each sound has several takes and varies a little in pitch and level every time.
+- **Zen:** stones and wood. Soft drop is two stones clacking, a hard drop is a stone struck down on a thick wooden game board, line clears are gravel being raked (single and double) or water being moved (triple and Tetris), singing bowls mark combos, level-ups and the end of the game, and a bamboo knocker marks T-spins.
 - **Arcade:** late-80s and early-90s FM sound board style: a four-operator FM voice with frame-stepped arpeggios and bends, 8-bit PCM drums and the warm low-pass of a cabinet amplifier. All phrases are original.
 - **Crystal:** glass chimes and a soft marimba in a bright hall, all in one pentatonic scale so overlapping sounds stay in tune. Moves, rotations, drops and locks step to a neighbouring note each time, so play makes a little tune.
 

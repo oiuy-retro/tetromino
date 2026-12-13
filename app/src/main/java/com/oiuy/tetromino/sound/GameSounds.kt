@@ -227,6 +227,6 @@ class GameSounds(context: Context) {
         private const val TAG = "GameSounds"
         private const val MAX_STREAMS = 10
         /** Raise when any sound changes, so phones re-make their cached copies. */
-        const val SOUND_VERSION = 2
+        const val SOUND_VERSION = 3
     }
 }
