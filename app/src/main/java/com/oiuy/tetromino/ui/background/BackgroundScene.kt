@@ -83,6 +83,10 @@ object BackgroundThemes {
         BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.HEXAGON), 270f, 60f, 0.55f),
         // 8-bit: falling blocks in every colour.
         BackgroundTheme(listOf(ShapeKind.TEE, ShapeKind.ELL, ShapeKind.ZIG, ShapeKind.BAR), 0f, 360f, 0.5f),
+        // Console 1989: falling pieces and squares in deep blues and reds.
+        BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.TEE, ShapeKind.ELL), 220f, 150f, 0.55f),
+        // Pocket green: squares, crosses and dots in pea greens.
+        BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.CROSS, ShapeKind.CIRCLE), 75f, 20f, 0.5f),
         // Toy bricks: chunky squares, bars and studs in bright toy-box colours.
         BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.BAR, ShapeKind.CIRCLE), 0f, 360f, 0.7f),
         // Handheld LCD: olive crosses, dots and squares.
@@ -93,6 +97,10 @@ object BackgroundThemes {
         BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.CROSS, ShapeKind.ELL), 25f, 95f, 0.45f),
         // 16-bit gloss: sparkles and stars in violet and blue.
         BackgroundTheme(listOf(ShapeKind.SPARKLE, ShapeKind.STAR, ShapeKind.CIRCLE), 220f, 90f, 0.5f),
+        // Arcade shine: hexagons, diamonds and sparkles in steel blues and golds.
+        BackgroundTheme(listOf(ShapeKind.HEXAGON, ShapeKind.DIAMOND, ShapeKind.SPARKLE), 200f, 160f, 0.45f),
+        // Dual-screen gloss: bubbles and stars in bright aqua and lime.
+        BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.STAR), 120f, 90f, 0.55f),
         // Candy: round sweets, stars and sparkles in pinks and lemon.
         BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.STAR, ShapeKind.SPARKLE), 300f, 120f, 0.6f),
         // Faceted gem: diamonds, octagons and sparkles in pinks and reds.
@@ -101,12 +109,27 @@ object BackgroundThemes {
         BackgroundTheme(listOf(ShapeKind.PENTAGON, ShapeKind.OCTAGON, ShapeKind.DIAMOND), 30f, 40f, 0.15f),
         // Glass: pale circles and pentagons in aqua.
         BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.PENTAGON), 170f, 50f, 0.25f),
+        // Wood grain: blocks, bars and rings in warm browns.
+        BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.BAR, ShapeKind.CIRCLE), 25f, 25f, 0.4f),
+        // Circuit board: squares, crosses and bars in board greens and copper.
+        BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.CROSS, ShapeKind.BAR), 90f, 80f, 0.5f),
+        // Stained glass: diamonds, triangles and octagons in jewel colours.
+        BackgroundTheme(listOf(ShapeKind.DIAMOND, ShapeKind.TRIANGLE, ShapeKind.OCTAGON), 0f, 360f, 0.6f),
+        // Knitted: soft round shapes in cosy reds and creams.
+        BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.HEXAGON), 350f, 50f, 0.4f),
+        // Paper cutout: triangles, stars and squares in craft-paper colours.
+        BackgroundTheme(listOf(ShapeKind.TRIANGLE, ShapeKind.STAR, ShapeKind.SQUARE), 30f, 200f, 0.45f),
+        // Holo foil: sparkles, stars and diamonds in every colour.
+        BackgroundTheme(listOf(ShapeKind.SPARKLE, ShapeKind.STAR, ShapeKind.DIAMOND), 0f, 360f, 0.55f),
         // Modern: a mix of everything.
         BackgroundTheme(ShapeKind.entries.toList(), 0f, 360f, 0.35f),
     )
 
     /** Theme for [level] (1 and up), cycling through [all]. */
     fun forLevel(level: Int): BackgroundTheme = all[Math.floorMod(level - 1, all.size)]
+
+    /** Theme that goes with a block style. */
+    fun forStyle(style: com.oiuy.tetromino.ui.TileStyle): BackgroundTheme = all[style.ordinal]
 }
 
 /**
@@ -260,6 +283,7 @@ class BackgroundScene(
     private val hueSeed = FloatArray(count)
     private val idleSpin = DoubleArray(count)
     private var level = 0
+    private var themeIndex = -1
 
     /** How fast the far plane moves: 1 at level 1, faster each level, eased between levels. */
     var motion = 1.0
@@ -349,12 +373,15 @@ class BackgroundScene(
      * Set the game's level. The far plane moves faster and wider at higher levels, and each
      * level brings the next shape theme, cross-faded in over about a second.
      */
-    fun setLevel(newLevel: Int) {
-        if (newLevel == level) return
+    fun setLevel(newLevel: Int, themeIndex: Int = Math.floorMod(newLevel - 1, BackgroundThemes.all.size)) {
+        if (newLevel == level && themeIndex == this.themeIndex) return
         val first = level == 0
         level = newLevel
         motionTarget = motionFor(newLevel)
-        val theme = BackgroundThemes.forLevel(newLevel)
+        val sameTheme = !first && themeIndex == this.themeIndex
+        this.themeIndex = themeIndex
+        if (sameTheme) return
+        val theme = BackgroundThemes.all[Math.floorMod(themeIndex, BackgroundThemes.all.size)]
         if (first) {
             motion = motionTarget
         } else {
