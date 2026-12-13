@@ -17,7 +17,9 @@ class GameEventTest {
         g.flushHardDropSlide()
         val events = drained(g)
         assertEquals(2, events.size)
-        assertEquals(GameEvent.HardDropLanded(16), events[0])
+        val land = events[0] as GameEvent.HardDropLanded
+        assertEquals(16, land.rows)
+        assertEquals((0..3).map { Cell(9, it) }.toSet(), land.cells.toSet())
         val clear = events[1] as GameEvent.LinesCleared
         assertEquals(4, clear.lines)
         assertEquals(4, clear.result!!.lines)
@@ -52,7 +54,11 @@ class GameEventTest {
         g.debugSetCurrent(verticalI(4, top = 2)) // cells in rows 0..3, already down
         drained(g)
         g.hardDrop()
-        assertEquals(listOf<GameEvent>(GameEvent.HardDropLanded(0)), drained(g))
+        val events = drained(g)
+        assertEquals(1, events.size)
+        val land = events[0] as GameEvent.HardDropLanded
+        assertEquals(0, land.rows)
+        assertEquals((0..3).map { Cell(4, it) }.toSet(), land.cells.toSet())
     }
 
     @Test fun aSuccessfulRotateIsReported() {
