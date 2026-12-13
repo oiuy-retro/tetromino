@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import com.oiuy.tetromino.ui.fx.FieldKick
 import com.oiuy.tetromino.ui.fx.HapticScheduler
 import com.oiuy.tetromino.ui.fx.Haptics
 import com.oiuy.tetromino.ui.fx.ScorePopups
@@ -87,6 +88,7 @@ fun GameScreen(
     val context = LocalContext.current
     val haptics = remember { Haptics(context.applicationContext) }
     val hapticPlan = remember(gameId) { HapticScheduler() }
+    val kick = remember(gameId) { FieldKick() }
 
     LaunchedEffect(game, frameClock) {
         var last = -1L
@@ -100,6 +102,7 @@ fun GameScreen(
                 game.events.drain {
                     scene.onEvent(it)
                     popups.onEvent(it)
+                    kick.onEvent(it)
                     hapticPlan.onEvent(it, clock)
                 }
                 if (game.state == GameState.PAUSED) {
@@ -108,6 +111,7 @@ fun GameScreen(
                     scene.setParallaxTarget(parallaxFor(game))
                     scene.advance(dt)
                     popups.advance(dt)
+                    kick.advance(dt)
                     hapticPlan.due(clock) { haptics.play(it) }
                 }
                 frame++
@@ -147,6 +151,7 @@ fun GameScreen(
         onSkipGameOver = { game.skipGameOverAnimation(); frame++ },
         scene = scene,
         popups = popups,
+        kick = kick,
     )
 }
 
@@ -190,6 +195,7 @@ private fun GameScaffold(
     onSkipGameOver: () -> Unit,
     scene: BackgroundScene? = null,
     popups: ScorePopups? = null,
+    kick: FieldKick? = null,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Far background first, so the playfield, previews and HUD draw over it.
@@ -205,6 +211,11 @@ private fun GameScaffold(
         val playH = (constraints.maxHeight - typo.hudHeightPx).coerceAtLeast(1f)
         val layout = GameLayoutMath.compute(screenW, playH, marginPx)
         val fieldOriginY = typo.hudHeightPx + layout.field.y
+        // Big clears jolt the playfield and flash it white; a single does neither.
+        val kickX = (kick?.offsetX() ?: 0f) * layout.cell
+        val kickY = (kick?.offsetY() ?: 0f) * layout.cell
+        val kickFlash = kick?.flashAlpha() ?: 0f
+        val kickLayer = Modifier.graphicsLayer(translationX = kickX, translationY = kickY)
 
         // The playfield floats above the far plane: a soft shadow falls on the background
         // around and below it (never under the see-through field itself).
@@ -249,7 +260,7 @@ private fun GameScaffold(
                     .padding(horizontal = 6.dp),
             )
 
-            Box(Modifier.fillMaxWidth().weight(1f)) {
+            Box(Modifier.fillMaxWidth().weight(1f).then(kickLayer)) {
                 PlayArea(
                     game = game,
                     frame = frame,
@@ -266,8 +277,15 @@ private fun GameScaffold(
         // Line-clear blocks are drawn over the playfield and HUD so they can grow
         // toward the player. Game-over falls are clipped to the playfield's top
         // edge, with the bottom left open. Overlays sit above this canvas.
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize().then(kickLayer)) {
             frame
+            if (kickFlash > 0.004f) {
+                drawRect(
+                    Color.White.copy(alpha = kickFlash),
+                    topLeft = Offset(layout.field.x, fieldOriginY),
+                    size = Size(layout.field.width, layout.field.height),
+                )
+            }
             game.lineClearEffect?.let { drawFlyingBlocks(it, Offset(layout.field.x, fieldOriginY), layout.cell) }
             game.gameOverEffect?.let { drawFallingGameOver(it, Offset(layout.field.x, fieldOriginY), layout.cell) }
         }
@@ -570,8 +588,7 @@ private fun ScorePopupLayer(popups: ScorePopups, frame: Long, fieldX: Float, fie
             if (pose.alpha <= 0.01f || pose.scale <= 0.01f) continue
             val cx = fieldX + (pose.centerX + pose.shakeX) * cell
             val cy = fieldY + (Game.VISIBLE_HEIGHT - pose.centerRow - pose.shakeY) * cell
-            val hot = ((p.strength - 1f) / 3f).coerceIn(0f, 1f)
-            val titleColor = lerp(Color(0xFFFFE082), Color(0xFFFF6E40), hot)
+            val titleColor = popupHeatColor(ScorePopups.heat(p.strength))
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
@@ -595,12 +612,32 @@ private fun ScorePopupLayer(popups: ScorePopups, frame: Long, fieldX: Float, fie
                     PopupText(p.title, titleColor, sp(cell * 0.82f), FontWeight.ExtraBold, shadow)
                 }
                 for (extra in p.extras) {
-                    PopupText(extra, Color(0xFF80DEEA), sp(cell * 0.52f), FontWeight.Bold, shadow)
+                    if (p.combo > 0 && extra.endsWith("COMBO")) {
+                        // The deeper the chain, the bigger and hotter the combo line.
+                        val heat = ScorePopups.comboHeat(p.combo)
+                        PopupText(
+                            extra,
+                            lerp(Color(0xFF80DEEA), Color(0xFFEA80FC), heat),
+                            sp(cell * ScorePopups.comboTextSize(p.combo)),
+                            if (heat > 0.4f) FontWeight.ExtraBold else FontWeight.Bold,
+                            shadow,
+                        )
+                    } else {
+                        PopupText(extra, Color(0xFF80DEEA), sp(cell * 0.52f), FontWeight.Bold, shadow)
+                    }
                 }
                 PopupText(p.points, Color.White, sp(cell * 0.72f), FontWeight.Bold, shadow)
             }
         }
     }
+}
+
+/** Title colour by clear size: white single, yellow double, orange triple, hot red-pink Tetris. */
+private fun popupHeatColor(heat: Float): Color {
+    val stops = arrayOf(Color(0xFFF5F5F5), Color(0xFFFFE57F), Color(0xFFFF9E40), Color(0xFFFF4D6D))
+    val t = heat.coerceIn(0f, 1f) * (stops.size - 1)
+    val i = t.toInt().coerceAtMost(stops.size - 2)
+    return lerp(stops[i], stops[i + 1], t - i)
 }
 
 @Composable

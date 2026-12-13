@@ -19,6 +19,8 @@ class ScorePopup(
     /** Where it appears, in board rows (y-up), at the middle of the cleared rows. */
     val row: Double,
     val duration: Double,
+    /** How deep into a combo chain this clear is (0 = no combo). */
+    val combo: Int = 0,
     var age: Double = 0.0,
 ) {
     val finished: Boolean get() = age >= duration
@@ -65,6 +67,7 @@ class ScorePopups {
             strength = strength,
             row = row.coerceIn(2.0, Game.VISIBLE_HEIGHT - 3.0),
             duration = durationFor(strength),
+            combo = result.combo.coerceAtLeast(0),
         )
     }
 
@@ -84,16 +87,36 @@ class ScorePopups {
         /** Total upward drift over the popup's life, in cells. */
         const val RISE = 1.6f
 
-        fun durationFor(strength: Float): Double = (0.95 + 0.18 * (strength - 1f)).coerceIn(0.85, 1.9)
+        /** A single is gone in 0.75 s; a Tetris stays about 1.4 s; huge combos up to 2.2 s. */
+        fun durationFor(strength: Float): Double = (0.75 + 0.22 * (strength - 1f)).coerceIn(0.7, 2.2)
 
-        /** Size multiplier for a popup of [strength], before the pop-in. */
-        fun sizeFor(strength: Float): Float = (1f + 0.17f * (strength - 1f)).coerceIn(0.85f, 1.8f)
+        /**
+         * Size multiplier before the pop-in: a single is small (0.65), a double 0.9, a
+         * triple 1.1, a Tetris about 1.4, and long combos up to 1.75.
+         */
+        fun sizeFor(strength: Float): Float =
+            (0.65f * Math.pow(strength.coerceAtLeast(0.5f).toDouble(), 0.55).toFloat()).coerceIn(0.55f, 1.75f)
 
-        /** Peak wobble in degrees. */
-        fun wobbleFor(strength: Float): Float = (3f + 5f * (strength - 1f)).coerceIn(2f, 26f)
+        /** Peak wobble in degrees: none for a single, about 27 for a Tetris. */
+        fun wobbleFor(strength: Float): Float = (9f * (strength - 1f)).coerceIn(0f, 35f)
 
-        /** Peak shake in cells. */
-        fun shakeFor(strength: Float): Float = (0.02f + 0.05f * (strength - 1f)).coerceIn(0.01f, 0.28f)
+        /** Peak shake in cells: none for a single, about a fifth of a cell for a Tetris. */
+        fun shakeFor(strength: Float): Float = (0.065f * (strength - 1f)).coerceIn(0f, 0.4f)
+
+        /**
+         * Colour step for the title, 0..1: white for a single, then yellow, orange and
+         * hot pink-red for a Tetris and beyond.
+         */
+        fun heat(strength: Float): Float = ((strength - 1f) / 3f).coerceIn(0f, 1f)
+
+        /**
+         * How far along the combo line's look is, 0..1: it grows and turns from cyan to
+         * magenta as the chain gets deeper, full by an 8 combo.
+         */
+        fun comboHeat(combo: Int): Float = (combo / 8f).coerceIn(0f, 1f)
+
+        /** Size of the combo line relative to a cell: 0.52 at 1 combo, up to 0.95. */
+        fun comboTextSize(combo: Int): Float = (0.46f + 0.06f * combo).coerceIn(0.46f, 0.95f)
 
         fun pose(p: ScorePopup): PopupPose {
             val t = p.age.coerceAtLeast(0.0)

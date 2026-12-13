@@ -6,24 +6,28 @@ package com.oiuy.tetromino.game
  * back-to-back, combos and perfect clears push it up, to at most [MAX].
  */
 object ClearStrength {
-    const val MAX = 6f
+    const val MAX = 10f
 
+    /**
+     * Steps are deliberately far apart so every size of clear feels different: a single
+     * is 1, a double 1.8, a triple 2.7 and a Tetris 4.
+     */
     fun of(r: ClearResult): Float {
         var s = when (r.lines) {
-            0 -> 0.6f
+            0 -> 0.7f
             1 -> 1.0f
-            2 -> 1.4f
-            3 -> 1.8f
-            else -> 2.5f
+            2 -> 1.8f
+            3 -> 2.7f
+            else -> 4.0f
         }
         s += when (r.tSpin) {
-            TSpin.FULL -> 0.9f
-            TSpin.MINI -> 0.35f
+            TSpin.FULL -> 1.5f
+            TSpin.MINI -> 0.5f
             TSpin.NONE -> 0f
         }
-        if (r.backToBack) s += 0.4f
-        s += 0.3f * r.combo.coerceIn(0, 12)
-        if (r.perfectClear) s += 1.5f
+        if (r.backToBack) s += 0.8f
+        s += 0.5f * r.combo.coerceIn(0, 10)
+        if (r.perfectClear) s += 2.5f
         return s.coerceIn(0.5f, MAX)
     }
 

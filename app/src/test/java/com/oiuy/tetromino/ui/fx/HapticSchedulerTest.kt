@@ -38,7 +38,9 @@ class HapticSchedulerTest {
         h.onEvent(GameEvent.HardDropLanded(10), 5.0)
         h.onEvent(clear(4), 5.0)
         val pulses = drainAll(h)
-        assertEquals(2, pulses.size)
+        // One knock, then four beats for the four lines.
+        assertEquals(5, pulses.size)
+        assertTrue(pulses[0].amplitude < pulses[1].amplitude)
         assertNoOverlap(pulses)
     }
 
@@ -56,14 +58,43 @@ class HapticSchedulerTest {
         assertNoOverlap(played)
     }
 
-    @Test fun biggerClearsAndCombosVibrateLonger() {
-        val single = HapticScheduler.clearMillis(clear(1).strength)
-        val tetris = HapticScheduler.clearMillis(clear(4).strength)
-        val combo = HapticScheduler.clearMillis(clear(4, combo = 4, b2b = true).strength)
-        assertTrue(tetris > single)
-        assertTrue(combo > tetris)
-        assertTrue(combo <= 320)
-        assertTrue(HapticScheduler.clearAmplitude(clear(4, combo = 4).strength) >= HapticScheduler.clearAmplitude(clear(1).strength))
+    private fun pattern(e: GameEvent.LinesCleared) =
+        HapticScheduler.clearPattern(e.lines, e.result!!.combo, e.strength, e.result!!.perfectClear)
+
+    @Test fun eachClearSizeHasItsOwnNumberOfBeats() {
+        val beats = (1..4).map { pattern(clear(it)) }
+        assertEquals(listOf(1, 2, 3, 4), beats.map { it.size })
+        // Each size also hits harder and longer than the one before.
+        for (i in 1 until 4) {
+            assertTrue(beats[i][0].second >= beats[i - 1][0].second)
+            assertTrue(beats[i][0].first > beats[i - 1][0].first)
+        }
+        // A Tetris ends on a long, full-strength beat.
+        assertTrue(beats[3].last().first >= 160)
+        assertEquals(255, beats[3].last().second)
+    }
+
+    @Test fun deeperCombosAddMoreAndStrongerTicks() {
+        val plain = pattern(clear(1))
+        val combo2 = pattern(clear(1, combo = 2))
+        val combo5 = pattern(clear(1, combo = 5))
+        assertEquals(plain.size + 2, combo2.size)
+        assertEquals(plain.size + 5, combo5.size)
+        val ticks = combo5.drop(plain.size)
+        assertTrue(ticks.all { it.first == HapticScheduler.COMBO_TICK_MS })
+        for (i in 1 until ticks.size) assertTrue(ticks[i].second > ticks[i - 1].second)
+        // The line beat itself grows a little with the chain too.
+        assertTrue(combo5[0].first >= plain[0].first)
+        assertTrue(pattern(clear(1, combo = 40)).size <= 1 + HapticScheduler.MAX_COMBO_TICKS)
+    }
+
+    @Test fun aWholeComboPatternPlaysWithoutOverlap() {
+        val h = HapticScheduler()
+        h.onEvent(GameEvent.HardDropLanded(4), 0.0)
+        h.onEvent(clear(4, combo = 6, b2b = true), 0.0)
+        val pulses = drainAll(h)
+        assertEquals(1 + 4 + 6, pulses.size)
+        assertNoOverlap(pulses)
     }
 
     @Test fun pulsesWaitForTheirTimeAndCancelClearsThem() {
@@ -73,7 +104,7 @@ class HapticSchedulerTest {
         val now = ArrayList<Pulse>()
         h.due(1.0) { now += it }
         assertEquals(1, now.size)
-        assertEquals(1, h.pending)
+        assertEquals(2, h.pending)
         h.cancel()
         assertEquals(0, h.pending)
     }
@@ -82,8 +113,8 @@ class HapticSchedulerTest {
         val h = HapticScheduler()
         repeat(20) { h.onEvent(clear(4, combo = 8), 0.0) }
         val pulses = drainAll(h)
-        assertTrue(pulses.size < 20)
-        assertTrue(pulses.all { it.at <= HapticScheduler.MAX_DELAY + 1e-9 })
+        // Only the first whole pattern fits; the rest would start too late and are dropped.
+        assertEquals(pattern(clear(4, combo = 8)).size, pulses.size)
         assertNoOverlap(pulses)
     }
 }

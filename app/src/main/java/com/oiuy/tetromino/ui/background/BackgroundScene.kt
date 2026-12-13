@@ -29,13 +29,16 @@ object RotationImpulse {
     /** Exponential decay rate of the spin, per second. */
     const val DECAY = 3.0
 
-    /** Total extra turn in degrees for a clear of [lines] rows (more rows, bigger turn). */
+    /**
+     * Total extra turn in degrees for a clear of [lines] rows. Each size doubles the last,
+     * so a single is a small nudge and a Tetris spins the shapes all the way round.
+     */
     fun totalDegrees(lines: Int): Double = when (lines.coerceIn(0, 4)) {
         0 -> 0.0
-        1 -> 50.0
-        2 -> 85.0
-        3 -> 125.0
-        else -> 180.0
+        1 -> 30.0
+        2 -> 90.0
+        3 -> 180.0
+        else -> 360.0
     }
 
     /**
@@ -83,20 +86,23 @@ object WaveTiming {
     /** Peak brightness of the wave (0..1): very bright for every clear, full for a Tetris. */
     fun intensity(lines: Int): Float = 0.85f + 0.05f * (lines.coerceIn(1, 4) - 1)
 
-    /** Sweep length for a clear of [strength]: about 1 s for a single, up to 2.4 s for huge combos. */
-    fun durationFor(strength: Float): Double = (0.8 + 0.26 * strength).coerceIn(0.9, 2.4)
+    /** Sweep length: a quick 0.7 s for a single, about 1.5 s for a Tetris, up to 2.6 s. */
+    fun durationFor(strength: Float): Double = (0.7 + 0.28 * (strength - 1f)).coerceIn(0.6, 2.6)
 
-    /** Brightness for [strength]: rises to full by a Tetris. */
-    fun intensityFor(strength: Float): Float = (0.8f + 0.08f * strength).coerceIn(0.85f, 1f)
+    /** Brightness: soft for a single (0.55), then 0.67, 0.8 and full by a Tetris. */
+    fun intensityFor(strength: Float): Float = (0.55f + 0.15f * (strength - 1f)).coerceIn(0.5f, 1f)
 
-    /** Band height (fraction of the screen) for [strength]: taller bands for bigger clears. */
-    fun bandFractionFor(strength: Float): Float = (0.34f + 0.07f * strength).coerceIn(0.4f, 0.75f)
+    /** Band height (fraction of the screen): a thin band for a single, most of the screen for a Tetris. */
+    fun bandFractionFor(strength: Float): Float = (0.26f + 0.11f * (strength - 1f)).coerceIn(0.24f, 0.8f)
 
-    /** Glow edge width multiplier for [strength]. */
-    fun glowFor(strength: Float): Float = (0.8f + 0.45f * strength).coerceIn(1f, 3.5f)
+    /** Glow edge width multiplier: thin for a single, thick for a Tetris and combos. */
+    fun glowFor(strength: Float): Float = (0.7f + 0.7f * (strength - 1f)).coerceIn(0.7f, 4f)
 
-    /** Extra trailing waves after the first: none for small clears, up to 2 for huge ones. */
-    fun echoes(strength: Float): Int = ((strength - 2f) / 1.4f).toInt().coerceIn(0, 2)
+    /**
+     * Extra trailing waves after the first: none up to a triple, one for a Tetris, and one
+     * more for each extra point of strength from combos and bonuses, up to 3.
+     */
+    fun echoes(strength: Float): Int = (strength - 3f).toInt().coerceIn(0, 3)
 
     /** Delay in seconds between a wave and its echo. */
     const val ECHO_DELAY = 0.2
@@ -277,7 +283,7 @@ class BackgroundScene(
             spin[i] += v * boost * (0.75 + 0.25 * depth[i])
             spinDecay[i] = decay
         }
-        pushVelocity += PUSH_KICK * (0.6 + 0.4 * strength)
+        pushVelocity += pushKickFor(strength)
         startWave(lines, strength, delay = 0.0)
         for (e in 1..WaveTiming.echoes(strength)) {
             startWave(lines, strength * (1f - 0.18f * e), delay = WaveTiming.ECHO_DELAY * e)
@@ -305,7 +311,7 @@ class BackgroundScene(
     companion object {
         const val MIN_SHAPES = 9
         const val MAX_SHAPES = 13
-        const val MAX_WAVES = 3
+        const val MAX_WAVES = 5
         /** Maximum drift in screen fractions for the nearest shapes. */
         const val DRIFT = 0.025f
         /** Sideways parallax in screen fractions for the nearest shapes at full offset. */
@@ -313,7 +319,11 @@ class BackgroundScene(
         /** Zoom of the nearest shapes per unit of push. */
         const val PUSH_ZOOM = 0.06
         /** Push velocity added by a clear of strength 1. */
-        const val PUSH_KICK = 6.0
+        const val PUSH_KICK = 4.0
+
+        /** Push into the far plane: grows faster than the clear (single 4, Tetris about 24). */
+        fun pushKickFor(strength: Float): Double =
+            (PUSH_KICK * Math.pow(strength.coerceAtLeast(0.5f).toDouble(), 1.3)).coerceAtMost(34.0)
     }
 }
 
