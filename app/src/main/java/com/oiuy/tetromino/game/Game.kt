@@ -363,7 +363,7 @@ class Game(
         while (stepDown()) rows++
         score += 2L * rows
         val slide = if (rows > 0) HardDropTiming.create(start, rows) else null
-        if (slide == null) events.push(GameEvent.HardDropLanded(0))
+        if (slide == null) events.push(GameEvent.HardDropLanded(0, current!!.cells()))
         lock(slide)
     }
 
@@ -490,7 +490,9 @@ class Game(
 
     private fun onHardDropSlideFinished() {
         hardDropBoard = null
-        hardDropEffect?.let { events.push(GameEvent.HardDropLanded(it.rows)) }
+        hardDropEffect?.let { h ->
+            events.push(GameEvent.HardDropLanded(h.rows, h.startCells.map { Cell(it.x, it.y - h.rows) }))
+        }
         val held = pendingLineClear
         if (held != null) {
             pendingLineClear = null
