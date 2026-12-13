@@ -10,6 +10,13 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("tap_cw", true)
         set(v) = prefs.edit().putBoolean("tap_cw", v).apply()
 
+    /** The block style picked in Options, used on every level; null shuffles the styles each game. */
+    var fixedTileStyle: com.oiuy.tetromino.ui.TileStyle?
+        get() = prefs.getString("tile_style", null)?.let { name ->
+            com.oiuy.tetromino.ui.TileStyle.entries.firstOrNull { it.name == name }
+        }
+        set(v) = prefs.edit().putString("tile_style", v?.name).apply()
+
     var startLevel: Int
         get() = prefs.getInt("start_level", 1)
         set(v) = prefs.edit().putInt("start_level", v.coerceIn(1, 15)).apply()

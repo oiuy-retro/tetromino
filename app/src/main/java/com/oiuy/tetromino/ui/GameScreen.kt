@@ -72,6 +72,8 @@ private fun PieceType.color() = Color(argb)
 @Composable
 fun GameScreen(
     startLevel: Int,
+    /** Block style picked in Options for every level, or null to shuffle the styles each game. */
+    fixedTileStyle: TileStyle? = null,
     tapRotatesClockwise: Boolean,
     highScore: Long,
     onHighScore: (Long) -> Unit,
@@ -91,6 +93,8 @@ fun GameScreen(
     val hapticPlan = remember(gameId) { HapticScheduler() }
     val kick = remember(gameId) { FieldKick() }
     val ripple = remember(gameId) { DropRipple() }
+    // Which block style each level uses, picked once per game and kept until the next game.
+    val styles = remember(gameId) { TileStyleOrder.forNewGame(fixedTileStyle) }
 
     LaunchedEffect(game, frameClock) {
         var last = -1L
@@ -111,7 +115,7 @@ fun GameScreen(
                 if (game.state == GameState.PAUSED) {
                     hapticPlan.cancel()
                 } else {
-                    scene.setLevel(game.level)
+                    scene.setLevel(game.level, styles.styleFor(game.level).ordinal)
                     scene.setParallaxTarget(parallaxFor(game))
                     scene.advance(dt)
                     popups.advance(dt)
@@ -158,6 +162,7 @@ fun GameScreen(
         popups = popups,
         kick = kick,
         ripple = ripple,
+        styles = styles,
     )
 }
 
@@ -176,6 +181,7 @@ private fun parallaxFor(game: Game): Float {
 fun GameScreen(settings: com.oiuy.tetromino.Settings, onExit: () -> Unit) {
     GameScreen(
         startLevel = settings.startLevel,
+        fixedTileStyle = settings.fixedTileStyle,
         tapRotatesClockwise = settings.tapRotatesClockwise,
         highScore = settings.highScore,
         onHighScore = { settings.highScore = it },
@@ -203,9 +209,10 @@ private fun GameScaffold(
     popups: ScorePopups? = null,
     kick: FieldKick? = null,
     ripple: DropRipple? = null,
+    styles: TileStyleOrder = TileStyleOrder.inOrder,
 ) {
-    // Every block drawn this frame uses the current level's tile style.
-    tileStyle = TileStyle.forLevel(game.level)
+    // Every block drawn this frame uses this game's style for the current level.
+    tileStyle = styles.styleFor(game.level)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Far background first, so the playfield, previews and HUD draw over it.
         if (scene != null) BackgroundSceneCanvas(scene, frame, Modifier.fillMaxSize())

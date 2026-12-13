@@ -76,6 +76,8 @@ private fun OptionsScreen(settings: Settings, onBack: () -> Unit) {
             Text("Counterclockwise", color = Color.White)
         }
         Spacer(Modifier.height(24.dp))
+        TileStylePicker(settings)
+        Spacer(Modifier.height(24.dp))
         Text("Starting level: $level", color = Color.White, fontSize = 18.sp)
         Slider(
             value = level.toFloat(),
