@@ -45,7 +45,7 @@ internal interface Voices {
 /** The sound sets offered in Options. [OFF] plays nothing. */
 enum class Soundscape(val label: String, val description: String) {
     ZEN("Zen", "Go stones on a wooden board, raked gravel, moving water"),
-    ARCADE("Arcade", "Soft FM-synth tones in the style of 80s and 90s arcade cabinets"),
+    ARCADE("Arcade", "Wood blocks, mallets, drums and brass in the style of late-90s arcade cabinets"),
     CRYSTAL("Crystal", "Glass chimes and marimba that wander through one calm scale"),
     OFF("Off", "No sound"),
     ;

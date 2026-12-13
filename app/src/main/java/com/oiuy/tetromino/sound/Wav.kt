@@ -17,4 +17,19 @@ internal object Wav {
         for (s in samples) int16((s.coerceIn(-1f, 1f) * 32767f).roundToInt())
         return out.toByteArray()
     }
+
+    /** Peak (0..1) and length in seconds of a mono 16-bit WAV made by [encode]. */
+    data class Info(val peak: Float, val seconds: Double)
+
+    fun measure(wav: ByteArray, sampleRate: Int = Synth.SR): Info {
+        var peak = 0
+        var i = 44
+        while (i + 1 < wav.size) {
+            val v = (wav[i].toInt() and 0xFF) or (wav[i + 1].toInt() shl 8)
+            val a = if (v < 0) -v else v
+            if (a > peak) peak = a
+            i += 2
+        }
+        return Info(peak / 32767f, ((wav.size - 44) / 2).toDouble() / sampleRate)
+    }
 }

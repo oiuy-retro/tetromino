@@ -46,6 +46,9 @@ class GameSounds(context: Context) {
     /** SoundPool sample ids of the current soundscape, by sound and take. */
     private var samples: Map<SoundId, IntArray> = emptyMap()
     private val ready = HashSet<Int>()
+    /** Peak and length of each loaded sample, for [headroom]. */
+    private var info: Map<Int, Wav.Info> = emptyMap()
+    private val headroom = Headroom()
     /** Samples of the current set that SoundPool is still loading. */
     private val loading = HashSet<Int>()
     private var previewWhenReady = false
@@ -76,6 +79,8 @@ class GameSounds(context: Context) {
         cancelPending()
         for (ids in samples.values) for (id in ids) pool.unload(id)
         samples = emptyMap()
+        info = emptyMap()
+        headroom.clear()
         ready.clear()
         loading.clear()
         previewWhenReady = false
@@ -118,6 +123,7 @@ class GameSounds(context: Context) {
             if (streams[i] != 0) pool.stop(streams[i])
             streams[i] = 0
         }
+        headroom.clear()
     }
 
     fun release() {
@@ -151,10 +157,19 @@ class GameSounds(context: Context) {
         val rate = (cue.rate * (1f + jitter * (random.nextFloat() * 2f - 1f))).coerceIn(0.5f, 2f)
         val quieter = 1f - voices.volumeJitter(cue.id) * random.nextFloat()
         val volume = (cue.volume * voices.level(cue.id) * quieter).coerceIn(0f, 1f)
-        val stream = pool.play(sample, volume, volume, priorityOf(cue.id), 0, rate)
+        val meta = info[sample] ?: return
+        // Keep the sum of everything playing below full scale: duck or thin out when sounds pile up.
+        val now = android.os.SystemClock.uptimeMillis() / 1000.0
+        val priority = priorityOf(cue.id)
+        val plan = headroom.plan(now, meta.peak, volume, important = priority >= 2)
+        if (plan.volume <= 0f) return
+        val stream = pool.play(sample, plan.volume, plan.volume, priority, 0, rate)
         if (stream != 0) {
             streams[streamCursor] = stream
             streamCursor = (streamCursor + 1) % streams.size
+            for (v in headroom.started(now, stream, meta.peak, plan, meta.seconds / rate)) {
+                pool.setVolume(v.stream, v.volume, v.volume)
+            }
         }
     }
 
@@ -188,21 +203,25 @@ class GameSounds(context: Context) {
         return t
     }
 
-    private fun load(gen: Int, files: Map<SoundId, List<File>>) {
+    private fun load(gen: Int, files: Map<SoundId, List<Pair<File, Wav.Info>>>) {
         if (released || gen != generation) return
         val map = HashMap<SoundId, IntArray>()
+        val meta = HashMap<Int, Wav.Info>()
         for ((id, list) in files) {
-            map[id] = IntArray(list.size) { i -> pool.load(list[i].path, 1).also { loading += it } }
+            map[id] = IntArray(list.size) { i ->
+                pool.load(list[i].first.path, 1).also { loading += it; meta[it] = list[i].second }
+            }
         }
         samples = map
+        info = meta
     }
 
     /** Write any missing WAV files for [scape] (background thread). */
-    private fun prepareFiles(scape: Soundscape, voices: Voices): Map<SoundId, List<File>> {
+    private fun prepareFiles(scape: Soundscape, voices: Voices): Map<SoundId, List<Pair<File, Wav.Info>>> {
         val dir = File(cacheRoot, "v$SOUND_VERSION/${scape.name.lowercase()}")
         cacheRoot.listFiles()?.filter { it.name != "v$SOUND_VERSION" }?.forEach { it.deleteRecursively() }
         dir.mkdirs()
-        val out = LinkedHashMap<SoundId, List<File>>()
+        val out = LinkedHashMap<SoundId, List<Pair<File, Wav.Info>>>()
         for (id in SoundId.entries) {
             out[id] = (0 until voices.variants(id)).map { take ->
                 val f = File(dir, "${id.name.lowercase()}_$take.wav")
@@ -211,7 +230,7 @@ class GameSounds(context: Context) {
                     tmp.writeBytes(Wav.encode(voices.render(id, take)))
                     tmp.renameTo(f)
                 }
-                f
+                f to Wav.measure(f.readBytes())
             }
         }
         return out
@@ -225,8 +244,8 @@ class GameSounds(context: Context) {
 
     companion object {
         private const val TAG = "GameSounds"
-        private const val MAX_STREAMS = 10
+        private const val MAX_STREAMS = Headroom.MAX_VOICES
         /** Raise when any sound changes, so phones re-make their cached copies. */
-        const val SOUND_VERSION = 3
+        const val SOUND_VERSION = 5
     }
 }

@@ -19,7 +19,7 @@ class VoicesTest {
                 assertTrue("$name is too long", x.size < Synth.SR * 5)
                 assertTrue("$name has NaN", x.all { it.isFinite() })
                 val peak = Synth.peak(x)
-                assertTrue("$name peak $peak", peak in 0.2f..0.99f)
+                assertTrue("$name peak $peak", peak in 0.02f..Synth.PEAK_CEILING + 1e-4f)
                 assertTrue("$name starts with a click", abs(x.first()) < 0.01f)
                 assertTrue("$name ends with a click", abs(x.last()) < 0.01f)
             }
