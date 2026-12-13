@@ -71,8 +71,8 @@ class SoundCues {
             return 2.0.pow(step / 12.0).toFloat()
         }
 
-        /** A longer drop lands harder. */
-        fun hardDropVolume(rows: Int): Float = 0.65f + 0.35f * (rows.coerceIn(0, 16) / 16f)
+        /** A longer drop lands a little harder, but a hard drop is never loud: it happens all game. */
+        fun hardDropVolume(rows: Int): Float = 0.32f + 0.13f * (rows.coerceIn(0, 16) / 16f)
 
         /** Bigger clears are louder, from about 0.75 for a single up to 1. */
         fun clearVolume(strength: Float): Float {

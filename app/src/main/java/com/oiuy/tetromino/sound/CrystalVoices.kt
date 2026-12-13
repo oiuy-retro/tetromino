@@ -26,40 +26,79 @@ internal object CrystalVoices : Voices {
     private const val B6 = 95
     private const val D7 = 98
 
-    override fun variants(id: SoundId): Int = if (id == SoundId.ROTATE || id == SoundId.MOVE) 2 else 1
+    /** The D major pentatonic scale, as MIDI notes from D3 up: [scale] index 0 is D3, 5 is D4, 10 is D5... */
+    private fun scale(degree: Int): Int {
+        val steps = intArrayOf(0, 2, 4, 7, 9)
+        return D3 + 12 * Math.floorDiv(degree, 5) + steps[Math.floorMod(degree, 5)]
+    }
+
+    /** Scale degrees each take of the walking sounds plays, low to high. */
+    private val moveNotes = intArrayOf(15, 16, 17, 18, 19)   // D6..B6
+    private val rotateNotes = intArrayOf(10, 11, 12, 13, 14) // D5..B5
+    private val dropNotes = intArrayOf(17, 18, 19, 20)       // F#6..D7
+    private val lockNotes = intArrayOf(5, 6, 7, 8, 9)        // D4..B4
+    private val hardDropNotes = intArrayOf(0, 1, 2, 3)       // D3..A3
+
+    override fun variants(id: SoundId): Int = when (id) {
+        SoundId.MOVE -> moveNotes.size
+        SoundId.ROTATE -> rotateNotes.size
+        SoundId.SOFT_DROP -> dropNotes.size
+        SoundId.LOCK -> lockNotes.size
+        SoundId.HARD_DROP -> hardDropNotes.size
+        SoundId.HOLD, SoundId.CLEAR_1, SoundId.CLEAR_2, SoundId.CLEAR_3, SoundId.CLEAR_4 -> 3
+        else -> 1
+    }
+
+    /** Small, frequent sounds step to a neighbouring note each time, so play makes a little tune. */
+    override fun walksTakes(id: SoundId): Boolean = when (id) {
+        SoundId.MOVE, SoundId.ROTATE, SoundId.SOFT_DROP, SoundId.LOCK, SoundId.HARD_DROP -> true
+        else -> false
+    }
+
+    /** A little quieter than the other sets, and the hard drop quieter still. */
+    override fun level(id: SoundId): Float = when (id) {
+        SoundId.HARD_DROP -> 0.6f
+        SoundId.MOVE, SoundId.SOFT_DROP -> 0.65f
+        else -> 0.75f
+    }
 
     override fun render(id: SoundId, variant: Int): FloatArray {
-        val rng = Rng(3000L * id.ordinal + variant + 13)
+        val rng = Rng(3000L * id.ordinal + 17L * variant + 13)
+        // Takes of the chimes start on a different scale degree each, so repeats differ.
+        val shift = variant
         return when (id) {
-            SoundId.MOVE -> Synth.finish(glass(rng, if (variant == 0) A6 else B6, 0.06), 0.3)
-            SoundId.ROTATE -> Synth.finish(hall(marimba(rng, if (variant == 0) A5 else FS5, 0.22), 0.4, 0.14), 0.45)
-            SoundId.SOFT_DROP -> Synth.finish(glass(rng, D7, 0.045), 0.35)
-            SoundId.LOCK -> Synth.finish(
-                hall(Synth.sequence(0.0 to marimba(rng, D4, 0.4), 0.0 to glass(rng, D6, 0.3).also { scale(it, 0.3) }), 0.5, 0.16),
-                0.6,
-            )
-            SoundId.HARD_DROP -> hardDrop(rng)
-            SoundId.HOLD -> chimes(rng, intArrayOf(A5, B5, D6), 0.04, ring = 0.35, peak = 0.55)
-            SoundId.CLEAR_1 -> chimes(rng, intArrayOf(D6, FS6, A6), 0.07, ring = 0.9, peak = 0.72)
-            SoundId.CLEAR_2 -> chimes(rng, intArrayOf(D6, FS6, A6, D7), 0.065, ring = 1.0, peak = 0.75)
-            SoundId.CLEAR_3 -> chimes(rng, intArrayOf(D6, E6, FS6, A6, B6, D7), 0.06, ring = 1.1, peak = 0.78, bloom = intArrayOf(D5, A5))
+            SoundId.MOVE -> Synth.finish(glass(rng, scale(moveNotes[variant]), 0.06), 0.3)
+            SoundId.ROTATE -> Synth.finish(hall(marimba(rng, scale(rotateNotes[variant]), 0.22), 0.4, 0.14), 0.42)
+            SoundId.SOFT_DROP -> Synth.finish(glass(rng, scale(dropNotes[variant]), 0.04), 0.3)
+            SoundId.LOCK -> {
+                val n = scale(lockNotes[variant])
+                Synth.finish(hall(Synth.sequence(0.0 to marimba(rng, n, 0.35), 0.0 to glass(rng, n + 24, 0.25).also { scale(it, 0.2) }), 0.5, 0.15), 0.55)
+            }
+            SoundId.HARD_DROP -> hardDrop(rng, scale(hardDropNotes[variant]))
+            SoundId.HOLD -> chimes(rng, degrees(13 + shift, 2, 3), 0.04, ring = 0.35, peak = 0.5)
+            SoundId.CLEAR_1 -> chimes(rng, degrees(15 + shift, 2, 3), 0.07, ring = 0.9, peak = 0.65)
+            SoundId.CLEAR_2 -> chimes(rng, degrees(15 + shift, 2, 4), 0.065, ring = 1.0, peak = 0.68)
+            SoundId.CLEAR_3 -> chimes(rng, degrees(15 + shift, 1, 6), 0.06, ring = 1.1, peak = 0.7, bloom = intArrayOf(scale(10 + shift), scale(13 + shift)))
             SoundId.CLEAR_4 -> chimes(
                 rng,
-                intArrayOf(D5, E5, FS5, A5, B5, D6, E6, FS6, A6, B6, D7),
+                degrees(10 + shift, 1, 11),
                 0.034,
                 ring = 1.4,
-                peak = 0.82,
-                bloom = intArrayOf(D4, A4, FS5, D6),
+                peak = 0.74,
+                bloom = intArrayOf(scale(5 + shift), scale(8 + shift), scale(12 + shift), scale(15 + shift)),
             )
             SoundId.TSPIN -> Synth.finish(
                 hall(Synth.sequence(0.0 to fmBell(A5, 1.3), 0.05 to fmBell(E6, 1.1).also { scale(it, 0.7) }), 1.0, 0.25),
-                0.7,
+                0.65,
             )
-            SoundId.COMBO -> Synth.finish(hall(glass(rng, D6, 0.9), 0.8, 0.22), 0.6)
-            SoundId.LEVEL_UP -> chimes(rng, intArrayOf(D5, FS5, A5, D6, FS6, A6, D7), 0.07, ring = 1.4, peak = 0.7, bloom = intArrayOf(D5, A5, D6))
+            SoundId.COMBO -> Synth.finish(hall(glass(rng, D6, 0.9), 0.8, 0.22), 0.55)
+            SoundId.LEVEL_UP -> chimes(rng, intArrayOf(D5, FS5, A5, D6, FS6, A6, D7), 0.07, ring = 1.4, peak = 0.65, bloom = intArrayOf(D5, A5, D6))
             SoundId.GAME_OVER -> gameOver(rng)
         }
     }
+
+    /** [count] notes up the scale from [from], [step] degrees apart. */
+    private fun degrees(from: Int, step: Int, count: Int) = IntArray(count) { scale(from + it * step) }
 
     // ------------------------------------------------------------------ instruments
 
@@ -101,12 +140,12 @@ internal object CrystalVoices : Voices {
 
     // ------------------------------------------------------------------ phrases
 
-    private fun hardDrop(rng: Rng): FloatArray {
-        val bar = marimba(rng, D3, 0.7)
-        val sub = Synth.shape(Synth.tone(0.25, Synth.glide(110.0, 73.4, 0.03)), Synth.hit(0.001, 0.2))
-        val shimmer = Synth.sequence(0.0 to glass(rng, D6, 0.5), 0.012 to glass(rng, A6, 0.4))
-        val out = Synth.sequence(0.0 to bar, 0.0 to sub.also { scale(it, 0.6) }, 0.0 to shimmer.also { scale(it, 0.28) })
-        return Synth.finish(hall(out, 0.9, 0.24), 0.92)
+    /** Hard drop: a soft low marimba bar with a faint glass ring, kept gentle. */
+    private fun hardDrop(rng: Rng, note: Int): FloatArray {
+        val bar = marimba(rng, note, 0.4)
+        val shimmer = glass(rng, note + 36, 0.35)
+        val out = Synth.sequence(0.0 to bar, 0.01 to shimmer.also { scale(it, 0.12) })
+        return Synth.finish(hall(Synth.lowpass(out, 5000.0), 0.6, 0.18), 0.5)
     }
 
     /** Glass notes one after another, then an optional soft chord ([bloom]) underneath. */

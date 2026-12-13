@@ -50,6 +50,7 @@ class GameSounds(context: Context) {
     private val loading = HashSet<Int>()
     private var previewWhenReady = false
     private val lastTake = HashMap<SoundId, Int>()
+    private val walkDirection = HashMap<SoundId, Int>()
     /** Bumped on every switch, so a load finishing for an earlier choice is ignored. */
     private var generation = 0
     /** Recently started streams, so [stopAll] can stop them. */
@@ -79,6 +80,7 @@ class GameSounds(context: Context) {
         loading.clear()
         previewWhenReady = false
         lastTake.clear()
+        walkDirection.clear()
         val gen = ++generation
         val voices = scape.voices() ?: return
         worker.execute {
@@ -129,8 +131,9 @@ class GameSounds(context: Context) {
     // ------------------------------------------------------------------ internals
 
     private fun playPreview() {
-        play(Cue(SoundId.HARD_DROP, 0.9f))
-        play(Cue(SoundId.CLEAR_2, 0.85f, delay = 0.45))
+        play(Cue(SoundId.SOFT_DROP, 0.5f))
+        play(Cue(SoundId.HARD_DROP, SoundCues.hardDropVolume(10), delay = 0.25))
+        play(Cue(SoundId.CLEAR_2, SoundCues.clearVolume(2f), delay = 0.7))
     }
 
     private fun play(cue: Cue) {
@@ -139,13 +142,15 @@ class GameSounds(context: Context) {
             main.postAtTime({ play(now) }, delayedToken, android.os.SystemClock.uptimeMillis() + (cue.delay * 1000).toLong())
             return
         }
+        val voices = soundscape.voices() ?: return
         val takes = samples[cue.id] ?: return
-        val take = pickTake(cue.id, takes.size)
+        val take = if (voices.walksTakes(cue.id)) walkTake(cue.id, takes.size) else pickTake(cue.id, takes.size)
         val sample = takes[take]
         if (sample !in ready) return
-        val jitter = soundscape.voices()?.pitchJitter(cue.id) ?: 0f
+        val jitter = voices.pitchJitter(cue.id)
         val rate = (cue.rate * (1f + jitter * (random.nextFloat() * 2f - 1f))).coerceIn(0.5f, 2f)
-        val volume = cue.volume.coerceIn(0f, 1f)
+        val quieter = 1f - voices.volumeJitter(cue.id) * random.nextFloat()
+        val volume = (cue.volume * voices.level(cue.id) * quieter).coerceIn(0f, 1f)
         val stream = pool.play(sample, volume, volume, priorityOf(cue.id), 0, rate)
         if (stream != 0) {
             streams[streamCursor] = stream
@@ -159,6 +164,26 @@ class GameSounds(context: Context) {
         val last = lastTake[id]
         var t = if (last == null) random.nextInt(count) else random.nextInt(count - 1)
         if (last != null && t >= last) t++
+        lastTake[id] = t
+        return t
+    }
+
+    /**
+     * Step one or two takes up or down from the last one, turning back at the ends, so takes that
+     * are notes in order make a wandering little tune and never repeat a note twice running.
+     */
+    private fun walkTake(id: SoundId, count: Int): Int {
+        if (count <= 1) return 0
+        val last = lastTake[id] ?: random.nextInt(count)
+        val step = if (count > 3 && random.nextInt(4) == 0) 2 else 1
+        var dir = walkDirection[id] ?: if (random.nextBoolean()) 1 else -1
+        if (random.nextInt(5) == 0) dir = -dir
+        var t = last + dir * step
+        if (t !in 0 until count) {
+            dir = -dir
+            t = (last + dir * step).coerceIn(0, count - 1)
+        }
+        walkDirection[id] = dir
         lastTake[id] = t
         return t
     }
@@ -202,6 +227,6 @@ class GameSounds(context: Context) {
         private const val TAG = "GameSounds"
         private const val MAX_STREAMS = 10
         /** Raise when any sound changes, so phones re-make their cached copies. */
-        const val SOUND_VERSION = 1
+        const val SOUND_VERSION = 2
     }
 }
