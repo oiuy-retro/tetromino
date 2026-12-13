@@ -8,14 +8,105 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** Outline of a background shape. [sides] 0 is a circle; [star] uses alternating radii. */
-enum class ShapeKind(val sides: Int, val star: Boolean = false, val angleOffsetDeg: Float = 0f) {
+enum class ShapeKind(
+    val sides: Int,
+    val star: Boolean = false,
+    val angleOffsetDeg: Float = 0f,
+    /** Inner radius of a star's points, as a fraction of its outer radius. */
+    val innerRatio: Float = 0.45f,
+    /** A custom outline as x,y pairs in -1..1 (y down), used instead of [sides]. */
+    val outline: FloatArray? = null,
+) {
     CIRCLE(0),
     TRIANGLE(3, angleOffsetDeg = -90f),
     SQUARE(4, angleOffsetDeg = 45f),
     DIAMOND(4),
     PENTAGON(5, angleOffsetDeg = -90f),
     HEXAGON(6),
+    OCTAGON(8, angleOffsetDeg = 22.5f),
     STAR(5, star = true, angleOffsetDeg = -90f),
+    SPARKLE(4, star = true, angleOffsetDeg = -90f, innerRatio = 0.3f),
+    CROSS(0, outline = cells(listOf(1 to 0, 0 to 1, 1 to 1, 2 to 1, 1 to 2), 3, 3)),
+    BAR(0, outline = floatArrayOf(-1f, -0.25f, 1f, -0.25f, 1f, 0.25f, -1f, 0.25f)),
+    TEE(0, outline = cells(listOf(0 to 0, 1 to 0, 2 to 0, 1 to 1), 3, 2)),
+    ELL(0, outline = cells(listOf(0 to 0, 0 to 1, 0 to 2, 1 to 2), 2, 3)),
+    ZIG(0, outline = cells(listOf(1 to 0, 2 to 0, 0 to 1, 1 to 1), 3, 2)),
+}
+
+/**
+ * Outline of a block shape made of unit squares ([w] by [h] cells), scaled to fit -1..1.
+ * Traces the boundary edges of the cells into one closed polygon.
+ */
+private fun cells(filled: List<Pair<Int, Int>>, w: Int, h: Int): FloatArray {
+    val set = filled.toSet()
+    // Directed boundary edges, clockwise around each filled cell (y down).
+    val next = HashMap<Pair<Int, Int>, Pair<Int, Int>>()
+    for ((cx, cy) in filled) {
+        if ((cx to cy - 1) !in set) next[cx to cy] = (cx + 1) to cy
+        if ((cx + 1 to cy) !in set) next[(cx + 1) to cy] = (cx + 1) to (cy + 1)
+        if ((cx to cy + 1) !in set) next[(cx + 1) to (cy + 1)] = cx to (cy + 1)
+        if ((cx - 1 to cy) !in set) next[cx to (cy + 1)] = cx to cy
+    }
+    val start = next.keys.minWith(compareBy({ it.second }, { it.first }))
+    val pts = ArrayList<Pair<Int, Int>>()
+    var p = start
+    do { pts += p; p = next.getValue(p) } while (p != start && pts.size <= next.size)
+    val scale = 2f / maxOf(w, h)
+    val out = FloatArray(pts.size * 2)
+    for ((k, q) in pts.withIndex()) {
+        out[2 * k] = (q.first - w / 2f) * scale
+        out[2 * k + 1] = (q.second - h / 2f) * scale
+    }
+    return out
+}
+
+/**
+ * The background's look for a level: which shapes appear and their colour range. Each level
+ * gets the next theme, matching the playfield's tile era from [com.oiuy.tetromino.ui.TileStyle].
+ */
+data class BackgroundTheme(val kinds: List<ShapeKind>, val hueStart: Float, val hueSpan: Float, val saturation: Float)
+
+object BackgroundThemes {
+    /** One theme per [com.oiuy.tetromino.ui.TileStyle], in the same order. */
+    val all: List<BackgroundTheme> = listOf(
+        // Phosphor screens: soft green dots and squares.
+        BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.SQUARE), 105f, 45f, 0.55f),
+        // Terminal: amber bars and squares.
+        BackgroundTheme(listOf(ShapeKind.BAR, ShapeKind.SQUARE), 30f, 20f, 0.6f),
+        // Vector neon: thin, sharp shapes in cyan and magenta.
+        BackgroundTheme(listOf(ShapeKind.TRIANGLE, ShapeKind.DIAMOND, ShapeKind.STAR), 180f, 140f, 0.6f),
+        // Teletext: chunky blocks in bold primaries.
+        BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.TEE, ShapeKind.ZIG), 0f, 360f, 0.7f),
+        // Cabinet bevels: chunky polygons in warm colours.
+        BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.HEXAGON, ShapeKind.OCTAGON), 5f, 50f, 0.5f),
+        // Raster CRT: glowing dots and hexagons in magenta and violet.
+        BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.HEXAGON), 270f, 60f, 0.55f),
+        // 8-bit: falling blocks in every colour.
+        BackgroundTheme(listOf(ShapeKind.TEE, ShapeKind.ELL, ShapeKind.ZIG, ShapeKind.BAR), 0f, 360f, 0.5f),
+        // Toy bricks: chunky squares, bars and studs in bright toy-box colours.
+        BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.BAR, ShapeKind.CIRCLE), 0f, 360f, 0.7f),
+        // Handheld LCD: olive crosses, dots and squares.
+        BackgroundTheme(listOf(ShapeKind.CROSS, ShapeKind.CIRCLE, ShapeKind.SQUARE), 65f, 25f, 0.45f),
+        // Isometric: hexagons and diamonds in cool blues.
+        BackgroundTheme(listOf(ShapeKind.HEXAGON, ShapeKind.DIAMOND), 190f, 60f, 0.5f),
+        // Voxel world: blocks and crosses in earthy browns and leafy greens.
+        BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.CROSS, ShapeKind.ELL), 25f, 95f, 0.45f),
+        // 16-bit gloss: sparkles and stars in violet and blue.
+        BackgroundTheme(listOf(ShapeKind.SPARKLE, ShapeKind.STAR, ShapeKind.CIRCLE), 220f, 90f, 0.5f),
+        // Candy: round sweets, stars and sparkles in pinks and lemon.
+        BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.STAR, ShapeKind.SPARKLE), 300f, 120f, 0.6f),
+        // Faceted gem: diamonds, octagons and sparkles in pinks and reds.
+        BackgroundTheme(listOf(ShapeKind.DIAMOND, ShapeKind.OCTAGON, ShapeKind.SPARKLE), 320f, 60f, 0.55f),
+        // Marble: calm pentagons, octagons and diamonds in pale stone tones.
+        BackgroundTheme(listOf(ShapeKind.PENTAGON, ShapeKind.OCTAGON, ShapeKind.DIAMOND), 30f, 40f, 0.15f),
+        // Glass: pale circles and pentagons in aqua.
+        BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.PENTAGON), 170f, 50f, 0.25f),
+        // Modern: a mix of everything.
+        BackgroundTheme(ShapeKind.entries.toList(), 0f, 360f, 0.35f),
+    )
+
+    /** Theme for [level] (1 and up), cycling through [all]. */
+    fun forLevel(level: Int): BackgroundTheme = all[Math.floorMod(level - 1, all.size)]
 }
 
 /**
@@ -153,7 +244,29 @@ class BackgroundScene(
 ) {
     private val rng = random
 
-    val kinds: Array<ShapeKind>
+    var kinds: Array<ShapeKind>
+        private set
+    /** Shapes of the previous level's theme, fading out while [themeFade] rises to 1. */
+    var previousKinds: Array<ShapeKind>
+        private set
+    val previousHue = FloatArray(count)
+    /** 0..1 cross-fade from the previous theme to the current one; 1 when settled. */
+    var themeFade = 1f
+        private set
+    var saturation = 0.35f
+        private set
+    var previousSaturation = 0.35f
+        private set
+    private val hueSeed = FloatArray(count)
+    private val idleSpin = DoubleArray(count)
+    private var level = 0
+
+    /** How fast the far plane moves: 1 at level 1, faster each level, eased between levels. */
+    var motion = 1.0
+        private set
+    private var motionTarget = 1.0
+    /** Scene time scaled by [motion]: drives the pulse and the drift. */
+    private var motionTime = 0.0
     /** Center in screen fractions (0..1). */
     val x = FloatArray(count)
     val y = FloatArray(count)
@@ -200,6 +313,7 @@ class BackgroundScene(
         val order = (0 until count).map { rng.nextFloat() * 0.65f + 0.35f }.sorted()
         val all = ShapeKind.entries
         kinds = Array(count) { all[rng.nextInt(all.size)] }
+        previousKinds = kinds.copyOf()
         val spots = Placement.spread(count, rng)
         for (i in 0 until count) {
             depth[i] = order[i]
@@ -207,7 +321,9 @@ class BackgroundScene(
             x[i] = spots[i].first
             y[i] = spots[i].second
             radius[i] = 0.09f + rng.nextFloat() * 0.15f
-            hue[i] = rng.nextFloat() * 360f
+            hueSeed[i] = rng.nextFloat()
+            hue[i] = hueSeed[i] * 360f
+            idleSpin[i] = (if (rng.nextBoolean()) 1.0 else -1.0) * (8.0 + rng.nextDouble() * 12.0)
             pulsePeriod[i] = 3f + rng.nextFloat() * 5f
             pulsePhase[i] = rng.nextFloat() * (2f * PI.toFloat())
             pulseAmp[i] = 0.10f + rng.nextFloat() * 0.16f
@@ -218,12 +334,44 @@ class BackgroundScene(
 
     /** Current size multiplier for shape [i]: slow grow and shrink around 1. */
     fun pulseScale(i: Int): Float =
-        1f + pulseAmp[i] * sin((2.0 * PI * time / pulsePeriod[i] + pulsePhase[i]).toFloat())
+        1f + pulseAmp[i] * sin((2.0 * PI * motionTime / pulsePeriod[i] + pulsePhase[i]).toFloat())
+
+    /** Drift reach grows with level: 1 at level 1, up to 2.5 times wider. */
+    private fun driftReach(): Float = (1.0 + 0.5 * (motion - 1.0)).toFloat()
 
     /** Small slow drift in screen fractions; nearer shapes drift more (parallax). */
     fun driftX(i: Int): Float =
-        DRIFT * depth[i] * sin((time * 0.11 + driftPhase[i]).toFloat()) - PARALLAX * depth[i] * parallax
-    fun driftY(i: Int): Float = DRIFT * 0.6f * depth[i] * sin((time * 0.07 + driftPhase[i] * 1.3).toFloat())
+        DRIFT * driftReach() * depth[i] * sin((motionTime * 0.11 + driftPhase[i]).toFloat()) - PARALLAX * depth[i] * parallax
+    fun driftY(i: Int): Float =
+        DRIFT * 0.6f * driftReach() * depth[i] * sin((motionTime * 0.07 + driftPhase[i] * 1.3).toFloat())
+
+    /**
+     * Set the game's level. The far plane moves faster and wider at higher levels, and each
+     * level brings the next shape theme, cross-faded in over about a second.
+     */
+    fun setLevel(newLevel: Int) {
+        if (newLevel == level) return
+        val first = level == 0
+        level = newLevel
+        motionTarget = motionFor(newLevel)
+        val theme = BackgroundThemes.forLevel(newLevel)
+        if (first) {
+            motion = motionTarget
+        } else {
+            previousKinds = kinds.copyOf()
+            hue.copyInto(previousHue)
+            previousSaturation = saturation
+            themeFade = 0f
+        }
+        kinds = Array(count) { theme.kinds[(hueSeed[it] * 997).toInt() % theme.kinds.size] }
+        for (i in 0 until count) hue[i] = (theme.hueStart + hueSeed[i] * theme.hueSpan) % 360f
+        saturation = theme.saturation
+        if (first) {
+            previousKinds = kinds.copyOf()
+            hue.copyInto(previousHue)
+            previousSaturation = saturation
+        }
+    }
 
     /** Zoom of shape [i] from the camera push: near shapes grow more than far ones. */
     fun pushScale(i: Int): Float = 1f + (PUSH_ZOOM * push * (0.35 + 0.65 * depth[i])).toFloat()
@@ -240,7 +388,13 @@ class BackgroundScene(
     fun advance(dt: Double) {
         if (dt <= 0.0) return
         time += dt
+        motion += (motionTarget - motion) * (1.0 - exp(-2.0 * dt))
+        motionTime += dt * motion
+        if (themeFade < 1f) themeFade = (themeFade + (dt / THEME_FADE).toFloat()).coerceAtMost(1f)
+        // From level 2 up the shapes keep turning on their own, faster each level.
+        val idle = (motion - 1.0) * dt
         for (i in 0 until count) {
+            if (idle > 0.0) rotation[i] = (rotation[i] + idleSpin[i] * depth[i] * idle) % 360.0
             val v = spin[i]
             if (v != 0.0) {
                 val k = spinDecay[i]
@@ -312,6 +466,11 @@ class BackgroundScene(
         const val MIN_SHAPES = 9
         const val MAX_SHAPES = 13
         const val MAX_WAVES = 5
+        /** Seconds to cross-fade to a new level's shapes. */
+        const val THEME_FADE = 1.2
+
+        /** Motion speed for [level]: 1 at level 1, +0.25 per level, at most 4 (level 13 up). */
+        fun motionFor(level: Int): Double = (1.0 + 0.25 * (level - 1)).coerceIn(1.0, 4.0)
         /** Maximum drift in screen fractions for the nearest shapes. */
         const val DRIFT = 0.025f
         /** Sideways parallax in screen fractions for the nearest shapes at full offset. */

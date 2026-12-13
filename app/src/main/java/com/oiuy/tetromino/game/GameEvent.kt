@@ -43,8 +43,11 @@ sealed interface GameEvent {
     /** The active piece rotated (including a buffered rotate applied at spawn). */
     data object Rotated : GameEvent
 
-    /** A hard-dropped piece reached its landing (end of the slide). [rows] is the distance. */
-    data class HardDropLanded(val rows: Int) : GameEvent
+    /**
+     * A hard-dropped piece reached its landing (end of the slide). [rows] is the distance and
+     * [cells] are where the piece's blocks came to rest (board rows, y-up), before any clear.
+     */
+    data class HardDropLanded(val rows: Int, val cells: List<Cell> = emptyList()) : GameEvent
 }
 
 /** Small FIFO the game appends to and the UI drains once per frame. */

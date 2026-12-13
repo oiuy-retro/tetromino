@@ -16,7 +16,7 @@ class ScorePopup(
     val points: String,
     /** From [ClearStrength]: 1 for a single, larger for bigger clears and combos. */
     val strength: Float,
-    /** Where it appears, in board rows (y-up), at the middle of the cleared rows. */
+    /** Board row of the clear (y-up); the screen shows the popup centred, so only the rise uses it. */
     val row: Double,
     val duration: Double,
     /** How deep into a combo chain this clear is (0 = no combo). */
