@@ -73,6 +73,8 @@ private fun PieceType.color() = Color(argb)
 @Composable
 fun GameScreen(
     startLevel: Int,
+    /** Block style picked in Options for every level, or null to shuffle the styles each game. */
+    fixedTileStyle: TileStyle? = null,
     tapRotatesClockwise: Boolean,
     highScore: Long,
     onHighScore: (Long) -> Unit,
@@ -93,6 +95,8 @@ fun GameScreen(
     val hapticPlan = remember(gameId) { HapticScheduler() }
     val kick = remember(gameId) { FieldKick() }
     val ripple = remember(gameId) { DropRipple() }
+    // Which block style each level uses, picked once per game and kept until the next game.
+    val styles = remember(gameId) { TileStyleOrder.forNewGame(fixedTileStyle) }
 
     LaunchedEffect(game, frameClock) {
         var last = -1L
@@ -115,7 +119,7 @@ fun GameScreen(
                     hapticPlan.cancel()
                     sounds?.cancelPending()
                 } else {
-                    scene.setLevel(game.level)
+                    scene.setLevel(game.level, styles.styleFor(game.level).ordinal)
                     scene.setParallaxTarget(parallaxFor(game))
                     scene.advance(dt)
                     popups.advance(dt)
@@ -165,6 +169,7 @@ fun GameScreen(
         popups = popups,
         kick = kick,
         ripple = ripple,
+        styles = styles,
     )
 }
 
@@ -183,6 +188,7 @@ private fun parallaxFor(game: Game): Float {
 fun GameScreen(settings: com.oiuy.tetromino.Settings, sounds: GameSounds? = null, onExit: () -> Unit) {
     GameScreen(
         startLevel = settings.startLevel,
+        fixedTileStyle = settings.fixedTileStyle,
         tapRotatesClockwise = settings.tapRotatesClockwise,
         highScore = settings.highScore,
         onHighScore = { settings.highScore = it },
@@ -211,9 +217,11 @@ private fun GameScaffold(
     popups: ScorePopups? = null,
     kick: FieldKick? = null,
     ripple: DropRipple? = null,
+    styles: TileStyleOrder = TileStyleOrder.inOrder,
 ) {
-    // Every block drawn this frame uses the current level's tile style.
-    tileStyle = TileStyle.forLevel(game.level)
+    // Every block drawn this frame uses this game's style for the current level.
+    tileStyle = styles.styleFor(game.level)
+    tileLevel = game.level
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Far background first, so the playfield, previews and HUD draw over it.
         if (scene != null) BackgroundSceneCanvas(scene, frame, Modifier.fillMaxSize())
@@ -685,8 +693,11 @@ private fun PopupText(text: String, color: Color, size: TextUnit, weight: FontWe
  */
 private var tileStyle = TileStyle.MODERN
 
+/** Level for this frame, for styles whose palette changes with the level. */
+private var tileLevel = 1
+
 private fun DrawScope.drawCell(topLeft: Offset, cell: Float, color: Color, ghost: Boolean = false) {
-    drawTile(tileStyle, topLeft, cell, color, ghost)
+    drawTile(tileStyle, topLeft, cell, color, ghost, tileLevel)
 }
 
 /** A block lit by the hard-drop ring: brighter as the ring passes. */

@@ -13,13 +13,14 @@ import androidx.compose.ui.graphics.lerp
 
 /**
  * How the blocks look. Each level brings the next style, a journey through the looks of
- * arcade and handheld screens over the decades. These are original takes on each era's
- * general look, not copies of any one game's art.
+ * arcade, console and handheld screens over the decades, followed by a set of craft and
+ * material looks, ending on today's flat look. These are original takes on each era's
+ * general look, not copies of any one game's art, and no style uses a game's name.
  */
 enum class TileStyle(val label: String) {
     /** Green phosphor monitor: one colour, each piece its own brightness, glowing edge. */
     PHOSPHOR("Phosphor"),
-    /** Text terminal: each block is a pair of square brackets. */
+    /** 1984 text terminal: each block is "[]" in a chunky character-ROM font, with scanlines. */
     TERMINAL("Terminal"),
     /** Vector display: dark blocks with bright glowing outlines. */
     VECTOR("Vector neon"),
@@ -31,6 +32,13 @@ enum class TileStyle(val label: String) {
     CRT("Raster CRT"),
     /** 8-bit: flat colour, black outline and a single pixel shine. */
     PIXEL("8-bit"),
+    /**
+     * 1989 console: 8 by 8 tiles in three patterns (white centre, solid with a corner shine,
+     * two-colour) with a palette that changes every level.
+     */
+    CONSOLE_89("Console 1989"),
+    /** 1989 handheld: the four greens of a pocket screen, with its own pattern in each piece. */
+    POCKET("Pocket green"),
     /** Toy brick: solid plastic block with one round stud on top. */
     TOY_BRICK("Toy brick"),
     /** Handheld LCD: olive greys with an inset square. */
@@ -38,12 +46,16 @@ enum class TileStyle(val label: String) {
     /** Early 3D: each block is a little cube with a lit top and a shaded side. */
     CUBE("Isometric cube"),
     /**
-     * Blocky voxel world: chunky 8 by 8 pixel textures, a different material for each
-     * piece (brick, planks, gold, grass on dirt, ore in stone, ice, crystal).
+     * Blocky world: crisp 16 by 16 pixel textures, a different block for each piece (TNT, oak
+     * planks, gold block, grass block, diamond ore, lapis block, obsidian; cobblestone for grey).
      */
-    VOXEL("Voxel"),
+    VOXEL("Block world"),
     /** 16-bit gloss: rounded blocks with a shaded body and a shine band. */
     GLOSS("16-bit gloss"),
+    /** Late-90s arcade shine: hard dark rim, lit diagonal body, bright edges and a glint. */
+    ARCADE_SHINE("Arcade shine"),
+    /** Dual-screen era gloss: rounded jelly blocks with an inner glow and a glassy top. */
+    DUAL_GLOSS("Dual-screen gloss"),
     /** Hard candy: rounded solid blocks with diagonal stripes and a shine. */
     CANDY("Candy"),
     /** Faceted gem: four facets around a bright centre. */
@@ -52,6 +64,18 @@ enum class TileStyle(val label: String) {
     MARBLE("Marble"),
     /** Frosted glass: see-through blocks with a bright rim and a diagonal shine. */
     GLASS("Glass"),
+    /** Wood grain: stained wood rings in each piece's colour. */
+    WOOD("Wood grain"),
+    /** Circuit board: coloured solder mask with traces, gold pads and a chip. */
+    CIRCUIT("Circuit board"),
+    /** Stained glass: dark leading around coloured panes, a different leading per piece. */
+    STAINED_GLASS("Stained glass"),
+    /** Knitted: rows of V-shaped yarn stitches. */
+    KNIT("Knitted"),
+    /** Paper cutout: flat cards lifted off the board, with a folded corner. */
+    PAPER("Paper cutout"),
+    /** Holographic foil: a rainbow sheen that the pieces move through, and a sparkle. */
+    HOLO("Holo foil"),
     /** Today's flat look (the original style). */
     MODERN("Modern"),
     ;
@@ -108,10 +132,13 @@ private val Phosphor = Color(0xFF39FF7A)
 private val LcdDark = Color(0xFF1F2A12)
 private val LcdLight = Color(0xFF8FA35A)
 
-/** Draw one block of [color] at [topLeft], [cell] pixels square, in [style]. */
-fun DrawScope.drawTile(style: TileStyle, topLeft: Offset, cell: Float, color: Color, ghost: Boolean = false) {
+/**
+ * Draw one block of [color] at [topLeft], [cell] pixels square, in [style]. [level] matters
+ * only to styles whose palette changes with the level ([TileStyle.CONSOLE_89]).
+ */
+fun DrawScope.drawTile(style: TileStyle, topLeft: Offset, cell: Float, color: Color, ghost: Boolean = false, level: Int = 1) {
     if (ghost) {
-        drawGhost(style, topLeft, cell, color)
+        drawGhost(style, topLeft, cell, color, level)
         return
     }
     val a = color.alpha
@@ -177,22 +204,35 @@ fun DrawScope.drawTile(style: TileStyle, topLeft: Offset, cell: Float, color: Co
             )
         }
         TileStyle.TERMINAL -> {
-            val ink = lerp(color, Color.White, 0.25f).copy(alpha = a)
-            val w = (cell * 0.1f).coerceAtLeast(1.5f)
-            drawRect(color.copy(alpha = 0.16f * a), topLeft + inset, s)
-            val top = topLeft.y + cell * 0.16f
-            val bottom = topLeft.y + cell * 0.84f
-            val l = topLeft.x + cell * 0.2f
-            val r = topLeft.x + cell * 0.8f
-            val arm = cell * 0.17f
-            // "[" on the left and "]" on the right.
-            drawLine(ink, Offset(l, top), Offset(l, bottom), w)
-            drawLine(ink, Offset(l, top), Offset(l + arm, top), w)
-            drawLine(ink, Offset(l, bottom), Offset(l + arm, bottom), w)
-            drawLine(ink, Offset(r, top), Offset(r, bottom), w)
-            drawLine(ink, Offset(r, top), Offset(r - arm, top), w)
-            drawLine(ink, Offset(r, bottom), Offset(r - arm, bottom), w)
+            val slot = pieceSlot(color)
+            drawTexture(TileTextures.get(style, slot, 0, TerminalTiles.SIZE) { TerminalTiles.pixels(slot) }, topLeft, cell, color)
         }
+        TileStyle.CONSOLE_89 -> {
+            val slot = pieceSlot(color)
+            val p = ConsoleTiles.paletteFor(level)
+            drawTexture(TileTextures.get(style, slot, p, ConsoleTiles.SIZE) { ConsoleTiles.pixels(slot, level) }, topLeft, cell, color, inset = 0f)
+        }
+        TileStyle.POCKET -> {
+            val slot = pieceSlot(color)
+            drawTexture(TileTextures.get(style, slot, 0, PocketTiles.SIZE) { PocketTiles.pixels(slot) }, topLeft, cell, color, inset = 0f)
+        }
+        TileStyle.CIRCUIT -> {
+            val slot = pieceSlot(color)
+            drawTexture(TileTextures.get(style, slot, 0, CircuitTiles.SIZE) { CircuitTiles.pixels(slot) }, topLeft, cell, color)
+        }
+        TileStyle.KNIT -> {
+            val slot = pieceSlot(color)
+            drawTexture(TileTextures.get(style, slot, 0, KnitTiles.SIZE) { KnitTiles.pixels(slot) }, topLeft, cell, color)
+        }
+        TileStyle.WOOD -> {
+            val slot = pieceSlot(color)
+            drawTexture(TileTextures.get(style, slot, 0, WoodTiles.SIZE) { WoodTiles.pixels(slot) }, topLeft, cell, color, smooth = true)
+        }
+        TileStyle.ARCADE_SHINE -> drawArcadeShine(topLeft, cell, color)
+        TileStyle.DUAL_GLOSS -> drawDualGloss(topLeft, cell, color)
+        TileStyle.STAINED_GLASS -> drawStainedGlass(topLeft, cell, color)
+        TileStyle.PAPER -> drawPaperCutout(topLeft, cell, color)
+        TileStyle.HOLO -> drawHoloFoil(topLeft, cell, color)
         TileStyle.TELETEXT -> {
             val bw = (cell - 2f) / 2f
             val bh = (cell - 2f) / 3f
@@ -334,7 +374,7 @@ fun DrawScope.drawTile(style: TileStyle, topLeft: Offset, cell: Float, color: Co
  * The landing shadow: each style's own outline, as before, made bright enough to see on
  * every board. The one-colour screens use their own tone at near full brightness.
  */
-private fun DrawScope.drawGhost(style: TileStyle, topLeft: Offset, cell: Float, color: Color) {
+private fun DrawScope.drawGhost(style: TileStyle, topLeft: Offset, cell: Float, color: Color, level: Int) {
     val a = color.alpha
     when (style) {
         TileStyle.PHOSPHOR -> {
@@ -350,6 +390,16 @@ private fun DrawScope.drawGhost(style: TileStyle, topLeft: Offset, cell: Float, 
         TileStyle.LCD -> {
             val tone = lerp(LcdLight, LcdDark, monoLevel(color))
             drawRect(tone.copy(alpha = 0.85f * a), topLeft + Offset(2f, 2f), Size(cell - 4f, cell - 4f), style = Stroke((cell * 0.07f).coerceAtLeast(2f)))
+        }
+        TileStyle.POCKET -> {
+            val w = (cell * 0.08f).coerceAtLeast(2f)
+            drawRect(Color(PocketTiles.Shades[3]).copy(alpha = 0.9f * a), topLeft + Offset(w / 2f + 1f, w / 2f + 1f), Size(cell - w - 2f, cell - w - 2f), style = Stroke(w))
+        }
+        TileStyle.CONSOLE_89 -> {
+            val tone = Color(ConsoleTiles.mainColor(pieceSlot(color), level))
+            val w = (cell * 0.07f).coerceAtLeast(2f)
+            drawRect(tone.copy(alpha = 0.25f * a), topLeft + Offset(1f, 1f), Size(cell - 2f, cell - 2f))
+            drawRect(lerp(tone, Color.White, 0.2f).copy(alpha = 0.95f * a), topLeft + Offset(w / 2f + 1f, w / 2f + 1f), Size(cell - w - 2f, cell - w - 2f), style = Stroke(w))
         }
         else -> {
             val w = (cell * 0.06f).coerceAtLeast(2f)

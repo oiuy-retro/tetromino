@@ -30,9 +30,17 @@ class TileStyleTest {
     @Test fun solidStylesIncludingVoxelCanBePickedAsAStartingLevel() {
         // The settings let you start on levels 1 to 15.
         val reachable = (1..15).map { TileStyle.forLevel(it) }.toSet()
-        for (st in listOf(TileStyle.VOXEL, TileStyle.TOY_BRICK, TileStyle.CANDY, TileStyle.MARBLE)) {
+        for (st in listOf(TileStyle.VOXEL, TileStyle.TOY_BRICK, TileStyle.CONSOLE_89, TileStyle.POCKET)) {
             assertTrue("$st", st in reachable)
         }
-        assertEquals(17, TileStyle.entries.size)
+        assertEquals(27, TileStyle.entries.size)
+    }
+
+    @Test fun labelsUseNoGameOrCompanyNames() {
+        val banned = listOf("minecraft", "mojang", "tetris", "nintendo", "nes", "game boy", "gameboy", "sega", "atari", "tengen", "lego", "tgm", "ds ")
+        for (st in TileStyle.entries) {
+            val words = st.label.lowercase()
+            for (b in banned) assertFalse("${st.label} mentions $b", Regex("\\b" + Regex.escape(b.trim()) + "\\b").containsMatchIn(words))
+        }
     }
 }

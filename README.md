@@ -1,6 +1,6 @@
 # Tetromino
 
-Tetromino is an unofficial Android falling-block game that follows modern Tetris Guideline rules. Graphics are simple coloured squares; the priority is correct gameplay.
+Tetromino is an unofficial Android falling-block game that follows modern Tetris Guideline rules. The priority is correct gameplay; the blocks change style from level to level.
 
 This is a fan project. It is not affiliated with, endorsed by, or associated with The Tetris Company. Tetris is a trademark of The Tetris Company.
 
@@ -37,6 +37,18 @@ Options > Sound picks one of three soundscapes, or Off. The choice is saved on t
 - **Crystal:** glass chimes and a soft marimba in a bright hall, all in one pentatonic scale so overlapping sounds stay in tune. Moves, rotations, drops and locks step to a neighbouring note each time, so play makes a little tune.
 
 Every sound is synthesised by the app's own code (`app/src/main/java/com/oiuy/tetromino/sound`), so there are no recorded samples. The first time a soundscape is chosen it takes a moment to make, then it loads from the cache. Hard drops are kept quiet, since they happen all game. To protect small speakers, every sound peaks at -12 dBFS or lower, sounds are matched by loudness, everything below about 130 Hz is filtered out, and at most six sounds play at once, ducked or thinned when they pile up so the total never clips. Sounds play as game sound effects at media volume. The game never asks for audio focus, so music, podcasts and calls in other apps keep playing underneath; choose Off for silence.
+
+## Block styles
+
+Every level has its own block style and background, from a set of 27. By default the order is shuffled at the start of each game and stays the same for that game; Options > Block style can pick one style for every level instead. All styles are drawn by the app's own code as original takes on a look, with no art or names taken from other games. Each piece keeps its own colour or pattern in every style, and the landing shadow uses each style's own outline.
+
+- Screens and eras: Phosphor, Terminal (1984-style "[]" character blocks), Vector neon, Teletext, Arcade bevel, Raster CRT, 8-bit, Console 1989 (three 8 by 8 tile patterns with a palette that changes every level), Pocket green (the four greens of a 1989 handheld, a different pattern per piece), Toy brick, Handheld LCD, Isometric cube, Block world, 16-bit gloss, Arcade shine (late-90s arcade blocks with a hard rim and a glint) and Dual-screen gloss (rounded jelly blocks).
+- Block world gives each piece a crisp 16 by 16 pixel block from a blocky sandbox world: TNT (Z), oak planks (L), gold block (O), grass block (S), diamond ore (I), lapis block (J) and obsidian (T), with cobblestone for the greyed-out held piece. The pixels keep hard edges at every size.
+- Materials and crafts: Candy, Faceted gem, Marble, Glass, Wood grain, Circuit board, Stained glass, Knitted, Paper cutout and Holo foil, then Modern (the flat look).
+
+The pixel textures are made once and reused, so they cost nothing extra per frame. To render a preview image of every style for checking by eye, run `TILE_PREVIEW_DIR=/tmp/tile-previews ./gradlew testDebugUnitTest --tests '*TilePreviewRender*'`; it writes one PNG per style and a contact sheet, all.png, to that folder.
+
+## Gestures in detail
 
 A gesture is locked to the first direction the finger clearly moves in (past Android's touch slop). A sideways drag never soft-drops, hard-drops, or holds, and a vertical drag never shifts the piece. A short, slow vertical wiggle does nothing. After a piece locks, a held soft drop ends; start a new drag for the next piece.
 
