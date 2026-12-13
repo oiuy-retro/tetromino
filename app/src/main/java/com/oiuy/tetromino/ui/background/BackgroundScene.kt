@@ -107,6 +107,9 @@ object BackgroundThemes {
 
     /** Theme for [level] (1 and up), cycling through [all]. */
     fun forLevel(level: Int): BackgroundTheme = all[Math.floorMod(level - 1, all.size)]
+
+    /** Theme that goes with a block style. */
+    fun forStyle(style: com.oiuy.tetromino.ui.TileStyle): BackgroundTheme = all[style.ordinal]
 }
 
 /**
@@ -260,6 +263,7 @@ class BackgroundScene(
     private val hueSeed = FloatArray(count)
     private val idleSpin = DoubleArray(count)
     private var level = 0
+    private var themeIndex = -1
 
     /** How fast the far plane moves: 1 at level 1, faster each level, eased between levels. */
     var motion = 1.0
@@ -349,12 +353,15 @@ class BackgroundScene(
      * Set the game's level. The far plane moves faster and wider at higher levels, and each
      * level brings the next shape theme, cross-faded in over about a second.
      */
-    fun setLevel(newLevel: Int) {
-        if (newLevel == level) return
+    fun setLevel(newLevel: Int, themeIndex: Int = Math.floorMod(newLevel - 1, BackgroundThemes.all.size)) {
+        if (newLevel == level && themeIndex == this.themeIndex) return
         val first = level == 0
         level = newLevel
         motionTarget = motionFor(newLevel)
-        val theme = BackgroundThemes.forLevel(newLevel)
+        val sameTheme = !first && themeIndex == this.themeIndex
+        this.themeIndex = themeIndex
+        if (sameTheme) return
+        val theme = BackgroundThemes.all[Math.floorMod(themeIndex, BackgroundThemes.all.size)]
         if (first) {
             motion = motionTarget
         } else {
