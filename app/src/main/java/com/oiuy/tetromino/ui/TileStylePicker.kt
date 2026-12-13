@@ -25,8 +25,8 @@ import com.oiuy.tetromino.game.PieceType
 
 /** Shown in the preview for "Shuffle each game": one block in each of a few styles. */
 private val ShufflePreview = listOf(
-    TileStyle.PHOSPHOR, TileStyle.VOXEL, TileStyle.GLOSS, TileStyle.CANDY,
-    TileStyle.PIXEL, TileStyle.MARBLE, TileStyle.GEM,
+    TileStyle.PHOSPHOR, TileStyle.VOXEL, TileStyle.CONSOLE_89, TileStyle.STAINED_GLASS,
+    TileStyle.ARCADE_SHINE, TileStyle.KNIT, TileStyle.HOLO,
 )
 
 /**

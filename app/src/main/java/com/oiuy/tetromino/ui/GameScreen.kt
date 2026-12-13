@@ -221,6 +221,7 @@ private fun GameScaffold(
 ) {
     // Every block drawn this frame uses this game's style for the current level.
     tileStyle = styles.styleFor(game.level)
+    tileLevel = game.level
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Far background first, so the playfield, previews and HUD draw over it.
         if (scene != null) BackgroundSceneCanvas(scene, frame, Modifier.fillMaxSize())
@@ -692,8 +693,11 @@ private fun PopupText(text: String, color: Color, size: TextUnit, weight: FontWe
  */
 private var tileStyle = TileStyle.MODERN
 
+/** Level for this frame, for styles whose palette changes with the level. */
+private var tileLevel = 1
+
 private fun DrawScope.drawCell(topLeft: Offset, cell: Float, color: Color, ghost: Boolean = false) {
-    drawTile(tileStyle, topLeft, cell, color, ghost)
+    drawTile(tileStyle, topLeft, cell, color, ghost, tileLevel)
 }
 
 /** A block lit by the hard-drop ring: brighter as the ring passes. */

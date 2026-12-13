@@ -1,159 +1,259 @@
 package com.oiuy.tetromino.ui
 
-import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
-import kotlin.math.roundToInt
 
 /**
- * The materials of the voxel style, one per piece colour. These are made here from simple
- * rules (noise, lines and spots on an 8 by 8 grid), not taken from any game.
+ * The materials of the block-world style, one per piece: TNT for Z, oak planks for L, a gold
+ * block for O, a grass block for S, diamond ore for I, a lapis block for J, obsidian for T and
+ * cobblestone for the grey (unusable) held piece. The textures are drawn here from rules and
+ * hand-made pixel maps in the style of that blocky game, not copied from it.
  */
-enum class VoxelMaterial { BRICK, PLANKS, GOLD, GRASS, ORE, ICE, CRYSTAL, STONE;
+enum class VoxelMaterial {
+    TNT, PLANKS, GOLD, GRASS, DIAMOND_ORE, LAPIS, OBSIDIAN, COBBLESTONE;
 
     companion object {
-        /** Material for a piece colour: red brick, orange planks, yellow gold, green grass, cyan ore, blue ice, purple crystal, grey stone. */
-        fun forColor(c: Color): VoxelMaterial = when (hueBin(c)) {
-            0 -> BRICK
+        /** Material for a piece colour (see [pieceSlot]). */
+        fun forColor(c: Color): VoxelMaterial = forSlot(pieceSlot(c))
+
+        fun forSlot(slot: Int): VoxelMaterial = when (slot) {
+            0 -> TNT
             1 -> PLANKS
             2 -> GOLD
             3 -> GRASS
-            4 -> ORE
-            5 -> ICE
-            6 -> CRYSTAL
-            else -> STONE
+            4 -> DIAMOND_ORE
+            5 -> LAPIS
+            6 -> OBSIDIAN
+            else -> COBBLESTONE
         }
     }
 }
 
+/** 16 by 16 pixel textures with hard pixel edges and a dithered, noisy palette. */
 object VoxelTextures {
-    const val SIZE = 8
+    const val SIZE = 16
 
-    /** A fixed pseudo-random value in 0..1 for a pixel, so each texture is the same every frame. */
-    private fun noise(x: Int, y: Int, salt: Int): Float {
-        var h = x * 374761393 + y * 668265263 + salt * 1274126177
-        h = (h xor (h ushr 13)) * 1274126177
-        h = h xor (h ushr 16)
-        return (h and 0xFFFF) / 65535f
-    }
-
-    private val Dirt = Color(0xFF7A5232)
-    private val Stone = Color(0xFF8A8A8A)
-    private val Mortar = Color(0xFFC9BFB2)
+    private fun n(x: Int, y: Int, salt: Int) = Px.noise(x, y, salt)
+    private fun c(hex: Int) = Px.rgb(hex)
 
     /** The texture's pixels, row by row from the top, as opaque ARGB. */
-    fun pixels(material: VoxelMaterial, color: Color): IntArray {
-        val base = color.copy(alpha = 1f)
+    fun pixels(material: VoxelMaterial): IntArray = when (material) {
+        VoxelMaterial.GRASS -> grass()
+        VoxelMaterial.PLANKS -> planks()
+        VoxelMaterial.GOLD -> gold()
+        VoxelMaterial.TNT -> tnt()
+        VoxelMaterial.DIAMOND_ORE -> diamondOre()
+        VoxelMaterial.LAPIS -> lapis()
+        VoxelMaterial.OBSIDIAN -> obsidian()
+        VoxelMaterial.COBBLESTONE -> cobblestone()
+    }
+
+    /** How many rows of grass hang down in column [x] of the grass block (3 to 6). */
+    fun grassDepth(x: Int): Int {
+        val base = 3 + (n(x, 0, 91) * 2.99f).toInt().coerceAtMost(1) + if (n(x, 5, 94) > 0.6f) 1 else 0
+        val drip = if (n(x, 1, 92) > 0.7f) 1 else 0
+        return (base + drip).coerceIn(3, 6)
+    }
+
+    private fun grass(): IntArray {
+        val g = intArrayOf(c(0x3B7322), c(0x4E8F2C), c(0x62A835), c(0x79BF44))
+        val d = intArrayOf(c(0x4F3621), c(0x67462C), c(0x7E5A3A), c(0x96714E))
         val out = IntArray(SIZE * SIZE)
-        val m = material.ordinal
-        for (y in 0 until SIZE) for (x in 0 until SIZE) {
-            val n = noise(x, y, m)
-            val c: Color = when (material) {
-                VoxelMaterial.BRICK -> {
-                    val mortarRow = y == 3 || y == 7
-                    val mortarCol = (y < 3 && x == 3) || (y in 4..6 && x == 7)
-                    if (mortarRow || mortarCol) lerp(Mortar, Color.Black, 0.15f * n)
-                    else lerp(lerp(base, Color.Black, 0.2f), Color.Black, 0.25f * n)
-                }
-                VoxelMaterial.PLANKS -> {
-                    val seam = y % 2 == 1
-                    val joint = (y / 2 % 2 == 0 && x == 5) || (y / 2 % 2 == 1 && x == 2)
-                    val wood = lerp(base, Color(0xFF8B5A2B), 0.45f)
-                    when {
-                        seam -> lerp(wood, Color.Black, 0.4f)
-                        joint -> lerp(wood, Color.Black, 0.3f)
-                        else -> lerp(wood, if (noise(x / 3, y, m) > 0.5f) Color.White else Color.Black, 0.12f * n)
-                    }
-                }
-                VoxelMaterial.GOLD -> {
-                    val sparkle = (x == 2 && y == 2) || (x == 5 && y == 4) || (x == 3 && y == 6)
-                    when {
-                        sparkle -> Color.White
-                        y == 0 || x == 0 -> lerp(base, Color.White, 0.45f)
-                        y == SIZE - 1 || x == SIZE - 1 -> lerp(base, Color(0xFF8A5A00), 0.55f)
-                        else -> lerp(lerp(base, Color(0xFFFFC21A), 0.3f), Color.White, 0.18f * n)
-                    }
-                }
-                VoxelMaterial.GRASS -> {
-                    val grassDepth = if (noise(x, 0, m + 11) > 0.5f) 3 else 2
-                    if (y < grassDepth) lerp(lerp(base, Color(0xFF3FA33A), 0.5f), Color.Black, 0.25f * n)
-                    else if (n > 0.82f) lerp(Dirt, Color.White, 0.2f)
-                    else lerp(Dirt, Color.Black, 0.3f * n)
-                }
-                VoxelMaterial.ORE -> {
-                    val spot = OreSpots.any { it.first == x && it.second == y }
-                    if (spot) {
-                        if (noise(x, y, m + 5) > 0.5f) lerp(base, Color.White, 0.35f) else base
-                    } else lerp(Stone, Color.Black, 0.35f * n)
-                }
-                VoxelMaterial.ICE -> {
-                    val crack = (x + y == 6) || (x - y == 3 && y < 4)
-                    val ice = lerp(base, Color.White, 0.55f)
-                    if (crack) Color.White else lerp(ice, base, 0.25f * n)
-                }
-                VoxelMaterial.CRYSTAL -> {
-                    val facet = (x + y) % 4
-                    val shard = lerp(base, Color(0xFF2A0A40), 0.35f)
-                    when {
-                        n > 0.9f -> Color.White
-                        facet == 0 -> lerp(shard, Color.White, 0.45f)
-                        facet == 1 -> lerp(shard, Color.White, 0.2f)
-                        else -> lerp(shard, Color.Black, 0.2f * n)
-                    }
-                }
-                VoxelMaterial.STONE -> {
-                    val crack = (y == 2 && x < 5) || (x == 4 && y in 2..5) || (y == 5 && x >= 4)
-                    if (crack) lerp(Stone, Color.Black, 0.5f) else lerp(lerp(base, Stone, 0.6f), Color.Black, 0.3f * n)
+        for (x in 0 until SIZE) {
+            val depth = grassDepth(x)
+            for (y in 0 until SIZE) {
+                val v = n(x, y, 31)
+                out[y * SIZE + x] = if (y < depth) {
+                    if (y == depth - 1) (if (v < 0.5f) g[0] else g[1])
+                    else Px.pick(v, g, floatArrayOf(0.15f, 0.5f, 0.85f))
+                } else {
+                    val clump = n(x / 2, y / 2, 33)
+                    if (clump > 0.88f) d[3] else Px.pick(v, d, floatArrayOf(0.14f, 0.5f, 0.86f))
                 }
             }
-            // A little shade along the bottom and right so blocks stay easy to tell apart.
-            val shaded = if (y == SIZE - 1 || x == SIZE - 1) lerp(c, Color.Black, 0.2f) else c
-            out[y * SIZE + x] = shaded.copy(alpha = 1f).toArgb()
         }
         return out
     }
 
-    /** Ore pieces dotted through the stone. */
-    private val OreSpots = listOf(
-        1 to 1, 2 to 1, 1 to 2,
-        5 to 2, 6 to 2, 5 to 3,
-        2 to 5, 3 to 5, 3 to 6,
-        6 to 6,
+    private fun planks(): IntArray {
+        val seam = c(0x5E4527)
+        val p = intArrayOf(c(0x94723F), c(0xA8844D), c(0xB8935A), c(0xC6A266))
+        val joints = intArrayOf(11, 3, 13, 6)
+        val out = IntArray(SIZE * SIZE)
+        for (y in 0 until SIZE) for (x in 0 until SIZE) {
+            val board = y / 4
+            val row = y % 4
+            val v = 0.6f * n(x / 3 + board * 5, y, 3) + 0.4f * n(x, y, 5)
+            out[y * SIZE + x] = when {
+                row == 3 -> seam
+                x == joints[board] -> Px.mix(seam, p[0], 0.45f)
+                row == 0 && v > 0.45f -> p[3]
+                else -> Px.pick(v, p, floatArrayOf(0.22f, 0.62f, 0.9f))
+            }
+        }
+        return out
+    }
+
+    private fun gold(): IntArray {
+        val y0 = c(0xB57D0C); val y1 = c(0xE0A916); val y2 = c(0xF5CC33); val y3 = c(0xFCE45A)
+        val shine = c(0xFFF7B8); val spark = c(0xFFFFF0)
+        val out = IntArray(SIZE * SIZE)
+        for (y in 0 until SIZE) for (x in 0 until SIZE) {
+            val v = n(x, y, 41)
+            out[y * SIZE + x] = when {
+                x == 0 || y == 0 -> shine
+                x == SIZE - 1 || y == SIZE - 1 -> y0
+                x == 1 || y == 1 -> y3
+                x == SIZE - 2 || y == SIZE - 2 -> y1
+                (x + y == 8 && x in 3..5) || (x + y == 19 && x in 9..12) || (x + y == 13 && x in 10..11) -> shine
+                x == 4 && y == 4 -> spark
+                v < 0.16f -> y1
+                v > 0.84f -> y3
+                else -> y2
+            }
+        }
+        return out
+    }
+
+    private val TntLetters = listOf(
+        "###.#..#.###",
+        ".#..##.#..#.",
+        ".#..#.##..#.",
+        ".#..#..#..#.",
     )
 
-    private val cache = HashMap<Long, ImageBitmap>()
-
-    /** The texture as an image, made once for each material and colour. */
-    fun image(material: VoxelMaterial, color: Color): ImageBitmap {
-        val key = (material.ordinal.toLong() shl 32) or (color.copy(alpha = 1f).toArgb().toLong() and 0xFFFFFFFFL)
-        return cache.getOrPut(key) {
-            Bitmap.createBitmap(pixels(material, color), SIZE, SIZE, Bitmap.Config.ARGB_8888).asImageBitmap()
+    private fun tnt(): IntArray {
+        val r = intArrayOf(c(0x7E160E), c(0xA82318), c(0xCF3626), c(0xE65A44))
+        val paper = c(0xE9E3D7); val paperDark = c(0xC2BAAA); val ink = c(0x261E1A)
+        val out = IntArray(SIZE * SIZE)
+        for (y in 0 until SIZE) for (x in 0 until SIZE) {
+            val v = n(x, y, 51)
+            out[y * SIZE + x] = when {
+                y in 5..10 -> {
+                    val ly = y - 6; val lx = x - 2
+                    when {
+                        ly in 0..3 && lx in 0..11 && TntLetters[ly][lx] == '#' -> ink
+                        y == 5 || y == 10 -> paperDark
+                        v > 0.85f -> Px.mix(paper, paperDark, 0.5f)
+                        else -> paper
+                    }
+                }
+                y == 0 || y == SIZE - 1 -> r[0]
+                else -> {
+                    val stick = intArrayOf(r[1], r[3], r[2], r[1])[x % 4]
+                    if (v > 0.88f) Px.mix(stick, r[3], 0.5f) else if (v < 0.1f) Px.mix(stick, r[0], 0.5f) else stick
+                }
+            }
         }
+        return out
+    }
+
+    private fun stone(x: Int, y: Int, salt: Int): Int {
+        val s = intArrayOf(c(0x5C5C5C), c(0x6D6D6D), c(0x7D7D7D), c(0x8C8C8C), c(0x9A9A9A))
+        val v = 0.55f * n(x / 2, y / 2, salt) + 0.45f * n(x, y, salt + 1)
+        return Px.pick(v, s, floatArrayOf(0.14f, 0.38f, 0.66f, 0.88f))
+    }
+
+    private val DiamondMap = listOf(
+        "................",
+        "................",
+        "..ab.........ab.",
+        ".acbd.......acd.",
+        "..bd.........d..",
+        "................",
+        ".......ab.......",
+        "......acbd......",
+        ".......bd.......",
+        "................",
+        "..ab.........ab.",
+        ".acd........acbd",
+        "..d..........bd.",
+        "......ab........",
+        ".....acd........",
+        "......d.........",
+    )
+
+    private fun diamondOre(): IntArray {
+        val ore = Px.map(DiamondMap, mapOf('a' to c(0xD6FFF9), 'c' to c(0x5BEFE5), 'b' to c(0x22BEC4), 'd' to c(0x117B83)))
+        return IntArray(SIZE * SIZE) { i -> if (ore[i] != 0) ore[i] else stone(i % SIZE, i / SIZE, 61) }
+    }
+
+    private fun lapis(): IntArray {
+        val l = intArrayOf(c(0x12317C), c(0x1B45A3), c(0x2458C4), c(0x3A73DA), c(0x6E9FF0))
+        val out = IntArray(SIZE * SIZE)
+        for (y in 0 until SIZE) for (x in 0 until SIZE) {
+            val v = 0.5f * n(x / 2, y / 2, 71) + 0.5f * n(x, y, 72)
+            out[y * SIZE + x] = when {
+                x == 0 || y == 0 -> l[3]
+                x == SIZE - 1 || y == SIZE - 1 -> l[0]
+                else -> Px.pick(v, l, floatArrayOf(0.15f, 0.42f, 0.72f, 0.93f))
+            }
+        }
+        return out
+    }
+
+    private fun obsidian(): IntArray {
+        val o = intArrayOf(c(0x1A1030), c(0x2A1A4A), c(0x3A2463), c(0x52357F), c(0x8462C2))
+        val out = IntArray(SIZE * SIZE)
+        for (y in 0 until SIZE) for (x in 0 until SIZE) {
+            val blot = 0.6f * n(x / 2, y / 2, 81) + 0.4f * n(x, y, 83)
+            val v = n(x, y, 82)
+            out[y * SIZE + x] = when {
+                v > 0.94f -> o[4]
+                blot > 0.68f -> if (v > 0.5f) o[3] else o[2]
+                blot < 0.28f -> o[0]
+                else -> if (v < 0.4f) o[1] else o[2]
+            }
+        }
+        return out
+    }
+
+    private val CobbleSeeds = listOf(
+        2f to 2f, 8.5f to 1f, 14f to 4f, 5f to 7f, 11f to 8.5f, 1f to 11f, 7f to 13f, 13.5f to 13.5f,
+    )
+
+    private fun cobbleCell(x: Float, y: Float): Pair<Int, Float> {
+        var best = 0; var d1 = 1e9f; var d2 = 1e9f
+        for ((i, s) in CobbleSeeds.withIndex()) {
+            for (ox in -1..1) for (oy in -1..1) {
+                val d = Px.dist(x, y, s.first + ox * SIZE, s.second + oy * SIZE)
+                if (d < d1) { d2 = d1; d1 = d; best = i } else if (d < d2) d2 = d
+            }
+        }
+        return best to (d2 - d1)
+    }
+
+    private fun cobblestone(): IntArray {
+        val mortar = intArrayOf(c(0x3A3A3A), c(0x474747))
+        val tones = intArrayOf(c(0x7A7A7A), c(0x8C8C8C), c(0x6E6E6E), c(0x999999))
+        val out = IntArray(SIZE * SIZE)
+        for (y in 0 until SIZE) for (x in 0 until SIZE) {
+            val (stone, gap) = cobbleCell(x + 0.5f, y + 0.5f)
+            val v = n(x, y, 91)
+            out[y * SIZE + x] = if (gap < 1.3f) {
+                if (v < 0.5f) mortar[0] else mortar[1]
+            } else {
+                val base = tones[stone % tones.size]
+                val upLeft = cobbleCell(x - 0.5f, y - 0.5f).first != stone
+                val downRight = cobbleCell(x + 1.5f, y + 1.5f).first != stone
+                when {
+                    upLeft -> Px.mix(base, c(0xFFFFFF), 0.18f)
+                    downRight -> Px.mix(base, c(0x000000), 0.22f)
+                    v > 0.85f -> Px.mix(base, c(0xFFFFFF), 0.1f)
+                    v < 0.15f -> Px.mix(base, c(0x000000), 0.12f)
+                    else -> base
+                }
+            }
+        }
+        return out
     }
 }
 
-/** Draw a voxel block: its material texture scaled up with hard pixel edges. */
+/** Draw a block-world block: its material texture scaled up with hard pixel edges. */
 internal fun DrawScope.drawVoxel(topLeft: Offset, cell: Float, color: Color) {
-    val img = VoxelTextures.image(VoxelMaterial.forColor(color), color)
-    val x0 = (topLeft.x + 1f).roundToInt()
-    val y0 = (topLeft.y + 1f).roundToInt()
-    val x1 = (topLeft.x + cell - 1f).roundToInt()
-    val y1 = (topLeft.y + cell - 1f).roundToInt()
-    drawImage(
-        img,
-        srcOffset = IntOffset.Zero,
-        srcSize = IntSize(VoxelTextures.SIZE, VoxelTextures.SIZE),
-        dstOffset = IntOffset(x0, y0),
-        dstSize = IntSize((x1 - x0).coerceAtLeast(1), (y1 - y0).coerceAtLeast(1)),
-        alpha = color.alpha,
-        filterQuality = FilterQuality.None,
-    )
+    val m = VoxelMaterial.forColor(color)
+    val img = TileTextures.get(TileStyle.VOXEL, m.ordinal, 0, VoxelTextures.SIZE) { VoxelTextures.pixels(m) }
+    drawTexture(img, topLeft, cell, color)
 }
+
