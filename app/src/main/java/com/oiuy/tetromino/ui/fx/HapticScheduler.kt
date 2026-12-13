@@ -36,6 +36,8 @@ class HapticScheduler {
                 now, event.lines, event.result?.combo ?: 0, event.strength, event.result?.perfectClear == true,
             )
             is GameEvent.TSpinScored -> clear(now, 0, event.result.combo, ClearStrength.of(event.result), false)
+            // Versus: garbage pushing the stack up is a firm, longer knock.
+            is GameEvent.GarbageRisen -> schedule(now, GARBAGE_MS, GARBAGE_AMP)
             else -> {}
         }
     }
@@ -88,6 +90,8 @@ class HapticScheduler {
         const val ROTATE_AMP = 60
         const val LAND_MS = 25L
         const val LAND_AMP = 150
+        const val GARBAGE_MS = 45L
+        const val GARBAGE_AMP = 210
 
         /** Beat length in ms: 55 for a single, 85 for a Tetris, longer with combos (max 140). */
         fun beatMillis(strength: Float): Long = (55f + 10f * (strength - 1f)).toLong().coerceIn(45L, 140L)

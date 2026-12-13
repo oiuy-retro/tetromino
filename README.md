@@ -48,6 +48,25 @@ Every level has its own block style and background, from a set of 27. By default
 
 The pixel textures are made once and reused, so they cost nothing extra per frame. To render a preview image of every style for checking by eye, run `TILE_PREVIEW_DIR=/tmp/tile-previews ./gradlew testDebugUnitTest --tests '*TilePreviewRender*'`; it writes one PNG per style and a contact sheet, all.png, to that folder.
 
+## Versus CPU
+
+Start > Versus CPU plays against a computer opponent. Pick the rules and the CPU's level (both are remembered), then a 3-second countdown starts the match. Your board takes the left of the screen; the CPU's smaller board, score and lines are on the right. Both sides get the same piece order and start at the starting level from Options. Versus games don't change the high score.
+
+- **Classic battle:** clearing lines sends grey garbage rows to the other side: single 0, double 1, triple 2, Tetris 4, T-spin 2 per line (mini T-spin double 1), plus 1 for back-to-back and a combo bonus (0, 0, 1, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5 by combo count). A perfect clear sends 10. Incoming rows wait in a red meter beside the field; your own clears cancel them first and only the rest is sent. Waiting rows rise after your next piece that locks without clearing, at most 8 per lock, each batch with one gap in a random column. First to top out loses.
+- **Score attack:** a 2-minute race. Higher score when time runs out wins, and topping out loses at once.
+
+The CPU has five levels. The CPU plays by the same rules as you and only presses the inputs you have (move, rotate, soft drop, hard drop, hold), under the same gravity and lock delay; levels differ in thinking time, input speed, how often they take a worse placement, and how far ahead they plan.
+
+| Level | Plays like |
+|---|---|
+| 1. Rookie | slow, makes regular mistakes, no hold |
+| 2. Casual | steadier, clears lines as they come |
+| 3. Skilled | holds, tucks pieces under overhangs, builds for Tetrises |
+| 4. Expert | quick, plans one piece ahead, takes T-spins it finds |
+| 5. Master | fastest, and never settles for a worse spot |
+
+The CPU's code (`app/src/main/java/com/oiuy/tetromino/ai`) is the app's own: it searches every reachable landing spot for the current and held piece, including tucks and T-spins, and scores the resulting board for holes, height, bumpiness and a well for Tetrises.
+
 ## Gestures in detail
 
 A gesture is locked to the first direction the finger clearly moves in (past Android's touch slop). A sideways drag never soft-drops, hard-drops, or holds, and a vertical drag never shifts the piece. A short, slow vertical wiggle does nothing. After a piece locks, a held soft drop ends; start a new drag for the next piece.

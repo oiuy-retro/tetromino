@@ -1,0 +1,195 @@
+package com.oiuy.tetromino.ai
+
+import com.oiuy.tetromino.game.Attack
+import com.oiuy.tetromino.game.ClearResult
+import com.oiuy.tetromino.game.Game
+import com.oiuy.tetromino.game.Scoring
+import com.oiuy.tetromino.game.TSpin
+
+/** What locking a piece does to a board. */
+class LockOutcome(
+    val board: AiBoard,
+    val lines: Int,
+    val tSpin: TSpin,
+    val perfectClear: Boolean,
+    /** The piece locked entirely above the visible field: an instant loss. */
+    val lockOut: Boolean,
+)
+
+object AiSim {
+    fun lock(board: AiBoard, p: Placement): LockOutcome {
+        val b = board.copy()
+        var allHigh = true
+        for ((c, r) in Shapes.cells(p.type, p.rot)) {
+            val x = p.x + c
+            val y = p.y - r
+            b.rows[y] = b.rows[y] or (1 shl x)
+            if (y < Game.VISIBLE_HEIGHT) allHigh = false
+        }
+        var write = 0
+        var lines = 0
+        for (y in 0 until AiBoard.H) {
+            if (b.rows[y] == AiBoard.FULL) { lines++; continue }
+            b.rows[write++] = b.rows[y]
+        }
+        while (write < AiBoard.H) b.rows[write++] = 0
+        val perfect = lines > 0 && b.rows.all { it == 0 }
+        return LockOutcome(b, lines, p.tSpin, perfect, allHigh)
+    }
+}
+
+/**
+ * Running state that a clear depends on (back-to-back and combo), carried through a lookahead.
+ */
+data class ChainState(val backToBack: Boolean = false, val combo: Int = -1) {
+    fun after(lines: Int, tSpin: TSpin): Pair<ChainState, Boolean> {
+        if (lines == 0) return ChainState(backToBack, -1) to false
+        val difficult = Scoring.isDifficult(lines, tSpin)
+        val b2bApplied = difficult && backToBack
+        return ChainState(difficult, combo + 1) to b2bApplied
+    }
+}
+
+/**
+ * The opponent's sense of a good board, original weights tuned by self-play. It looks at holes
+ * (and how much is piled on them), the bumpiness of the surface, row and column changes, height,
+ * and keeps one deep column open for four-line clears when it feels safe. The clear itself is
+ * rewarded by the rules being played: garbage sent in a battle, points in score attack.
+ */
+class AiEvaluator(
+    /** 0 = clear any line it can; 1 = build up for four-line clears and T-spins. */
+    private val ambition: Double,
+    private val scoreAttack: Boolean,
+) {
+    private val heights = IntArray(AiBoard.W)
+
+    companion object {
+        /** The column kept open for four-line clears. */
+        const val WELL = AiBoard.W - 1
+        /** Cost of using up the well for a single, double or triple while calm. */
+        private val WASTE = doubleArrayOf(0.0, 4.0, 3.0, 1.5)
+    }
+
+    /** How good [board] is to keep playing on. Higher is better. */
+    fun board(board: AiBoard, incoming: Int = 0): Double {
+        val h = board.heights(heights)
+        var maxH = 0
+        var sumH = 0
+        for (x in 0 until AiBoard.W) {
+            sumH += h[x]
+            if (h[x] > maxH) maxH = h[x]
+        }
+        // Danger: high stacks, more so with garbage on its way.
+        val effMax = maxH + incoming
+        val calm = (1.0 - ((effMax - 6).coerceAtLeast(0)) / 8.0).coerceIn(0.0, 1.0)
+        val build = ambition * calm
+        // An ambitious player keeps the right-hand column open for four-line clears.
+        val well = if (build > 0.0) WELL else -1
+        val wellMask = if (well >= 0) 1 shl well else 0
+        // Holes and the blocks resting on them.
+        var holes = 0
+        var covered = 0
+        var holeRows = 0
+        for (y in 0 until maxH) {
+            val row = board.rows[y]
+            var rowHasHole = false
+            for (x in 0 until AiBoard.W) {
+                if ((row shr x) and 1 == 0 && y < h[x]) {
+                    holes++
+                    rowHasHole = true
+                    covered += minOf(h[x] - 1 - y, 4)
+                }
+            }
+            if (rowHasHole) holeRows++
+        }
+        // Row and column transitions (filled to empty and back), walls count as filled.
+        var rowT = 0
+        for (y in 0 until maxH) {
+            val row = board.rows[y] or (1 shl AiBoard.W) or wellMask // right wall; the well counts as filled
+            var prev = 1 // left wall
+            for (x in 0..AiBoard.W) {
+                val cur = (row shr x) and 1
+                if (cur != prev) rowT++
+                prev = cur
+            }
+        }
+        var colT = 0
+        for (x in 0 until AiBoard.W) {
+            var prev = 1 // floor
+            for (y in 0..h[x]) {
+                val cur = if (y < AiBoard.H) (board.rows[y] shr x) and 1 else 0
+                if (cur != prev) colT++
+                prev = cur
+            }
+        }
+        // Surface: bumpiness, ignoring the edges of the chosen well; extra wells need an I piece.
+        var bump = 0
+        var deepWells = 0
+        for (x in 0 until AiBoard.W - 1) {
+            if (x == well || x + 1 == well) continue
+            val d = h[x] - h[x + 1]
+            bump += if (d < 0) -d else d
+        }
+        for (x in 0 until AiBoard.W) {
+            if (x == well) continue
+            val left = if (x == 0) 99 else h[x - 1]
+            val right = if (x == AiBoard.W - 1) 99 else h[x + 1]
+            val depth = minOf(left, right) - h[x]
+            if (depth >= 3) deepWells += depth - 2
+        }
+        var wellDepth = 0
+        var wellBlocked = 0
+        if (well >= 0) {
+            var lowest = 99
+            for (x in 0 until AiBoard.W) if (x != well && h[x] < lowest) lowest = h[x]
+            wellDepth = (lowest - h[well]).coerceAtLeast(0)
+            wellBlocked = (h[well] - lowest).coerceAtLeast(0)
+        }
+
+        var v = 0.0
+        v -= 7.5 * holes
+        v -= 1.1 * covered
+        v -= 2.0 * holeRows
+        v -= 0.55 * bump
+        v -= 0.45 * rowT
+        v -= 0.35 * colT
+        v -= 0.12 * sumH
+        v -= 1.6 * deepWells
+        v += build * 1.6 * minOf(wellDepth, 4)
+        v -= build * 2.5 * wellBlocked
+        if (effMax > 10) v -= 0.9 * (effMax - 10) * (effMax - 10)
+        // Never leave the spawn area blocked.
+        if (board.rows[Game.SPAWN_TOP - 1] and 0b0001111000 != 0) v -= 400.0
+        return v
+    }
+
+    /** Reward for the clear made by a lock, under the rules being played. */
+    fun clear(out: LockOutcome, chain: ChainState, stackHeight: Int, incoming: Int): Pair<Double, ChainState> {
+        if (out.lockOut) return -10_000.0 to chain
+        val (next, b2b) = chain.after(out.lines, out.tSpin)
+        if (out.lines == 0) {
+            // A T-spin with no lines still scores points.
+            val r = if (scoreAttack && out.tSpin != TSpin.NONE) 1.0 * ambition else 0.0
+            return r to next
+        }
+        val result = ClearResult(out.lines, out.tSpin, b2b, next.combo.coerceAtLeast(0), out.perfectClear, 0)
+        val danger = ((stackHeight + incoming - 7) / 6.0).coerceIn(0.0, 1.0)
+        var r: Double
+        if (scoreAttack) {
+            var action = Scoring.baseLineScore(out.lines, out.tSpin).toDouble()
+            if (b2b) action *= 1.5
+            action += 50.0 * result.combo
+            if (out.perfectClear) action += Scoring.perfectClearBonus(out.lines, b2b && out.lines == 4)
+            // Points scale with the level for everyone alike, so compare the action itself.
+            r = action / 100.0
+        } else {
+            r = 4.0 * Attack.rowsSent(result)
+        }
+        // Small clears waste a well that was being built, unless the stack is getting high.
+        val waste = ambition * (1.0 - danger)
+        if (out.tSpin == TSpin.NONE && out.lines in 1..3) r -= waste * WASTE[out.lines]
+        // When in danger, any clear is welcome.
+        r += danger * 3.0 * out.lines
+        return r to next
+    }
+}

@@ -10,7 +10,7 @@ class Bag(private val random: Random = Random.Default) {
     private val queue = ArrayDeque<PieceType>()
 
     private fun refill() {
-        val bag = PieceType.entries.toMutableList()
+        val bag = PieceType.PLAYABLE.toMutableList()
         bag.shuffle(random)
         queue.addAll(bag)
     }
