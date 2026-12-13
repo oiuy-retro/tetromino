@@ -6,8 +6,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 
@@ -31,14 +31,25 @@ enum class TileStyle(val label: String) {
     CRT("Raster CRT"),
     /** 8-bit: flat colour, black outline and a single pixel shine. */
     PIXEL("8-bit"),
+    /** Toy brick: solid plastic block with one round stud on top. */
+    TOY_BRICK("Toy brick"),
     /** Handheld LCD: olive greys with an inset square. */
     LCD("Handheld LCD"),
     /** Early 3D: each block is a little cube with a lit top and a shaded side. */
     CUBE("Isometric cube"),
+    /**
+     * Blocky voxel world: chunky 8 by 8 pixel textures, a different material for each
+     * piece (brick, planks, gold, grass on dirt, ore in stone, ice, crystal).
+     */
+    VOXEL("Voxel"),
     /** 16-bit gloss: rounded blocks with a shaded body and a shine band. */
     GLOSS("16-bit gloss"),
+    /** Hard candy: rounded solid blocks with diagonal stripes and a shine. */
+    CANDY("Candy"),
     /** Faceted gem: four facets around a bright centre. */
     GEM("Faceted gem"),
+    /** Polished marble: solid stone with veins, a different vein for each piece. */
+    MARBLE("Marble"),
     /** Frosted glass: see-through blocks with a bright rim and a diagonal shine. */
     GLASS("Glass"),
     /** Today's flat look (the original style). */
@@ -70,16 +81,24 @@ private fun hueOf(c: Color): Float {
  * pieces stay easy to tell apart.
  */
 private fun monoLevel(c: Color): Float {
+    val bin = hueBin(c)
     // Greys (a held piece that can't be used) stay dim.
-    if (maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue) < 0.12f) return 0.28f
+    if (bin < 0) return 0.28f
+    return 0.42f + 0.58f * bin / (MonoHues.size - 1)
+}
+
+/** Which of [MonoHues] the colour is nearest to (0..6), or -1 for a grey. */
+internal fun hueBin(c: Color): Int {
+    if (maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue) < 0.12f) return -1
     val h = hueOf(c)
     var best = 0
+    var bestD = 999f
     for (i in MonoHues.indices) {
-        val d = minOf(kotlin.math.abs(h - MonoHues[i]), 360f - kotlin.math.abs(h - MonoHues[i]))
-        val bd = minOf(kotlin.math.abs(h - MonoHues[best]), 360f - kotlin.math.abs(h - MonoHues[best]))
-        if (d < bd) best = i
+        val raw = kotlin.math.abs(h - MonoHues[i])
+        val d = minOf(raw, 360f - raw)
+        if (d < bestD) { bestD = d; best = i }
     }
-    return 0.42f + 0.58f * best / (MonoHues.size - 1)
+    return best
 }
 
 /** Red, orange, yellow, green, cyan, blue, purple: one brightness step each. */
@@ -92,7 +111,7 @@ private val LcdLight = Color(0xFF8FA35A)
 /** Draw one block of [color] at [topLeft], [cell] pixels square, in [style]. */
 fun DrawScope.drawTile(style: TileStyle, topLeft: Offset, cell: Float, color: Color, ghost: Boolean = false) {
     if (ghost) {
-        drawGhost(topLeft, cell, ghostColor(style, color))
+        drawGhost(style, topLeft, cell, color)
         return
     }
     val a = color.alpha
@@ -244,6 +263,66 @@ fun DrawScope.drawTile(style: TileStyle, topLeft: Offset, cell: Float, color: Co
                 Color.White.copy(alpha = 0.3f * a),
             )
         }
+        TileStyle.TOY_BRICK -> {
+            val x0 = topLeft.x + 1f; val y0 = topLeft.y + 1f
+            val body = cell - 2f
+            drawRect(
+                Brush.verticalGradient(
+                    listOf(lerp(color, Color.White, 0.12f), color, lerp(color, Color.Black, 0.18f)).map { it.copy(alpha = a) },
+                    startY = y0, endY = y0 + body,
+                ),
+                Offset(x0, y0), Size(body, body),
+            )
+            val edge = (cell * 0.05f).coerceAtLeast(1f)
+            drawRect(lerp(color, Color.White, 0.35f).copy(alpha = a), Offset(x0, y0), Size(body, edge))
+            drawRect(lerp(color, Color.Black, 0.35f).copy(alpha = a), Offset(x0, y0 + body - edge), Size(body, edge))
+            // The stud: a shadow, the round top and a small highlight.
+            val c = topLeft + Offset(cell / 2f, cell / 2f)
+            val r = cell * 0.24f
+            drawCircle(lerp(color, Color.Black, 0.4f).copy(alpha = a), r, c + Offset(cell * 0.04f, cell * 0.05f))
+            drawCircle(lerp(color, Color.White, 0.1f).copy(alpha = a), r, c)
+            drawCircle(lerp(color, Color.White, 0.3f).copy(alpha = a), r * 0.82f, c - Offset(r * 0.1f, r * 0.1f))
+            drawCircle(Color.White.copy(alpha = 0.55f * a), r * 0.22f, c - Offset(r * 0.42f, r * 0.42f))
+        }
+        TileStyle.VOXEL -> drawVoxel(topLeft, cell, color)
+        TileStyle.CANDY -> {
+            val r = CornerRadius(cell * 0.28f, cell * 0.28f)
+            val x0 = topLeft.x + 1f; val y0 = topLeft.y + 1f
+            val body = cell - 2f
+            val shape = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(x0, y0, x0 + body, y0 + body, r)) }
+            drawPath(shape, lerp(color, Color.White, 0.08f).copy(alpha = a))
+            clipPath(shape) {
+                val w = cell * 0.11f
+                var k = -cell
+                while (k < cell * 1.2f) {
+                    drawLine(Color.White.copy(alpha = 0.38f * a), Offset(x0 + k, y0 + body), Offset(x0 + k + body, y0), w)
+                    k += cell * 0.32f
+                }
+                drawRect(lerp(color, Color.Black, 0.3f).copy(alpha = 0.6f * a), Offset(x0, y0 + body * 0.8f), Size(body, body * 0.2f))
+            }
+            drawOval(Color.White.copy(alpha = 0.7f * a), Offset(x0 + body * 0.16f, y0 + body * 0.12f), Size(body * 0.3f, body * 0.18f))
+        }
+        TileStyle.MARBLE -> {
+            val x0 = topLeft.x + 1f; val y0 = topLeft.y + 1f
+            val body = cell - 2f
+            drawRect(lerp(color, Color.White, 0.35f).copy(alpha = a), Offset(x0, y0), Size(body, body))
+            // Each piece gets its own vein so the pieces still look different from each other.
+            val v = Math.floorMod(hueBin(color), MarbleVeins.size)
+            val p = MarbleVeins[v]
+            fun pt(i: Int) = Offset(x0 + p[i] * body, y0 + p[i + 1] * body)
+            val vein = Path().apply {
+                moveTo(pt(0).x, pt(0).y)
+                quadraticTo(pt(2).x, pt(2).y, pt(4).x, pt(4).y)
+                quadraticTo(pt(6).x, pt(6).y, pt(8).x, pt(8).y)
+            }
+            drawPath(vein, lerp(color, Color.Black, 0.35f).copy(alpha = 0.75f * a), style = Stroke((cell * 0.05f).coerceAtLeast(1f)))
+            drawPath(vein, Color.White.copy(alpha = 0.55f * a), style = Stroke((cell * 0.02f).coerceAtLeast(0.8f)))
+            val edge = (cell * 0.05f).coerceAtLeast(1f)
+            drawRect(Color.White.copy(alpha = 0.45f * a), Offset(x0, y0), Size(body, edge))
+            drawRect(Color.White.copy(alpha = 0.3f * a), Offset(x0, y0), Size(edge, body))
+            drawRect(lerp(color, Color.Black, 0.45f).copy(alpha = a), Offset(x0, y0 + body - edge), Size(body, edge))
+            drawRect(lerp(color, Color.Black, 0.35f).copy(alpha = a), Offset(x0 + body - edge, y0), Size(edge, body))
+        }
         TileStyle.MODERN -> {
             drawRect(color, topLeft + inset, s)
             drawRect(Color.White.copy(alpha = 0.25f * a), topLeft + inset, Size(cell - 2f, cell * 0.18f))
@@ -251,26 +330,46 @@ fun DrawScope.drawTile(style: TileStyle, topLeft: Offset, cell: Float, color: Co
     }
 }
 
-/** Colour of the landing shadow: the style's own tone for the one-colour screens, else a lighter piece colour. */
-private fun ghostColor(style: TileStyle, color: Color): Color = when (style) {
-    TileStyle.PHOSPHOR -> lerp(Color.Black, Phosphor, maxOf(0.75f, monoLevel(color)))
-    TileStyle.LCD -> LcdLight
-    else -> lerp(color, Color.White, 0.35f)
+/**
+ * The landing shadow: each style's own outline, as before, made bright enough to see on
+ * every board. The one-colour screens use their own tone at near full brightness.
+ */
+private fun DrawScope.drawGhost(style: TileStyle, topLeft: Offset, cell: Float, color: Color) {
+    val a = color.alpha
+    when (style) {
+        TileStyle.PHOSPHOR -> {
+            val tone = lerp(Color.Black, Phosphor, maxOf(0.9f, monoLevel(color)))
+            val w = (cell * 0.08f).coerceAtLeast(2f)
+            drawRect(tone.copy(alpha = 0.16f * a), topLeft + Offset(2f, 2f), Size(cell - 4f, cell - 4f))
+            drawRect(tone.copy(alpha = a), topLeft + Offset(w / 2f + 2f, w / 2f + 2f), Size(cell - w - 4f, cell - w - 4f), style = Stroke(w))
+        }
+        TileStyle.VECTOR -> {
+            val w = (cell * 0.08f).coerceAtLeast(1.5f)
+            drawRect(lerp(color, Color.White, 0.3f).copy(alpha = 0.8f * a), topLeft + Offset(3f, 3f), Size(cell - 6f, cell - 6f), style = Stroke(w * 0.8f))
+        }
+        TileStyle.LCD -> {
+            val tone = lerp(LcdLight, LcdDark, monoLevel(color))
+            drawRect(tone.copy(alpha = 0.85f * a), topLeft + Offset(2f, 2f), Size(cell - 4f, cell - 4f), style = Stroke((cell * 0.07f).coerceAtLeast(2f)))
+        }
+        else -> {
+            val w = (cell * 0.06f).coerceAtLeast(2f)
+            drawRect(lerp(color, Color.White, 0.2f).copy(alpha = 0.3f * a), topLeft + Offset(1f, 1f), Size(cell - 2f, cell - 2f))
+            drawRect(lerp(color, Color.White, 0.3f).copy(alpha = 0.92f * a), topLeft + Offset(w / 2f + 1f, w / 2f + 1f), Size(cell - w - 2f, cell - w - 2f), style = Stroke(w))
+        }
+    }
 }
 
 /**
- * The landing shadow, the same in every style so it is always easy to find: a soft
- * see-through fill and a bold dashed border, which no block style uses, so it never
- * looks like a placed piece even in the outline styles.
+ * Marble veins as five points in 0..1 of the block: start, bend, middle, bend, end.
+ * One per piece colour (see [hueBin]); greys use the last.
  */
-private fun DrawScope.drawGhost(topLeft: Offset, cell: Float, color: Color) {
-    val w = (cell * 0.11f).coerceAtLeast(2f)
-    val dash = cell * 0.2f
-    drawRect(color.copy(alpha = 0.22f), topLeft + Offset(1f, 1f), Size(cell - 2f, cell - 2f))
-    drawRect(
-        color.copy(alpha = 0.95f),
-        topLeft + Offset(w / 2f + 1f, w / 2f + 1f),
-        Size(cell - w - 2f, cell - w - 2f),
-        style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash * 0.6f), dash * 0.3f)),
-    )
-}
+private val MarbleVeins = listOf(
+    floatArrayOf(0f, 0.2f, 0.35f, 0.1f, 0.5f, 0.45f, 0.7f, 0.85f, 1f, 0.7f),
+    floatArrayOf(0.1f, 1f, 0.2f, 0.6f, 0.5f, 0.55f, 0.85f, 0.5f, 0.9f, 0f),
+    floatArrayOf(0f, 0.6f, 0.3f, 0.75f, 0.55f, 0.4f, 0.75f, 0.1f, 1f, 0.25f),
+    floatArrayOf(0.3f, 0f, 0.15f, 0.35f, 0.45f, 0.55f, 0.8f, 0.7f, 0.65f, 1f),
+    floatArrayOf(0f, 0.85f, 0.4f, 0.95f, 0.55f, 0.6f, 0.65f, 0.25f, 1f, 0.15f),
+    floatArrayOf(0.7f, 0f, 0.9f, 0.35f, 0.6f, 0.5f, 0.3f, 0.65f, 0f, 0.95f),
+    floatArrayOf(0f, 0.4f, 0.25f, 0.55f, 0.5f, 0.3f, 0.8f, 0.05f, 1f, 0.45f),
+    floatArrayOf(0.2f, 0f, 0.4f, 0.3f, 0.35f, 0.6f, 0.3f, 0.85f, 0.55f, 1f),
+)

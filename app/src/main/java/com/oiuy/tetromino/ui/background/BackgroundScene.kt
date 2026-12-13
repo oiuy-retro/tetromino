@@ -83,14 +83,22 @@ object BackgroundThemes {
         BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.HEXAGON), 270f, 60f, 0.55f),
         // 8-bit: falling blocks in every colour.
         BackgroundTheme(listOf(ShapeKind.TEE, ShapeKind.ELL, ShapeKind.ZIG, ShapeKind.BAR), 0f, 360f, 0.5f),
+        // Toy bricks: chunky squares, bars and studs in bright toy-box colours.
+        BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.BAR, ShapeKind.CIRCLE), 0f, 360f, 0.7f),
         // Handheld LCD: olive crosses, dots and squares.
         BackgroundTheme(listOf(ShapeKind.CROSS, ShapeKind.CIRCLE, ShapeKind.SQUARE), 65f, 25f, 0.45f),
         // Isometric: hexagons and diamonds in cool blues.
         BackgroundTheme(listOf(ShapeKind.HEXAGON, ShapeKind.DIAMOND), 190f, 60f, 0.5f),
+        // Voxel world: blocks and crosses in earthy browns and leafy greens.
+        BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.CROSS, ShapeKind.ELL), 25f, 95f, 0.45f),
         // 16-bit gloss: sparkles and stars in violet and blue.
         BackgroundTheme(listOf(ShapeKind.SPARKLE, ShapeKind.STAR, ShapeKind.CIRCLE), 220f, 90f, 0.5f),
+        // Candy: round sweets, stars and sparkles in pinks and lemon.
+        BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.STAR, ShapeKind.SPARKLE), 300f, 120f, 0.6f),
         // Faceted gem: diamonds, octagons and sparkles in pinks and reds.
         BackgroundTheme(listOf(ShapeKind.DIAMOND, ShapeKind.OCTAGON, ShapeKind.SPARKLE), 320f, 60f, 0.55f),
+        // Marble: calm pentagons, octagons and diamonds in pale stone tones.
+        BackgroundTheme(listOf(ShapeKind.PENTAGON, ShapeKind.OCTAGON, ShapeKind.DIAMOND), 30f, 40f, 0.15f),
         // Glass: pale circles and pentagons in aqua.
         BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.PENTAGON), 170f, 50f, 0.25f),
         // Modern: a mix of everything.

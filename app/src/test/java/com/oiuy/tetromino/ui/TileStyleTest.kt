@@ -26,4 +26,13 @@ class TileStyleTest {
         assertEquals(TileStyle.MODERN, TileStyle.entries.last())
         assertEquals(TileStyle.entries.size, TileStyle.entries.map { it.label }.toSet().size)
     }
+
+    @Test fun solidStylesIncludingVoxelCanBePickedAsAStartingLevel() {
+        // The settings let you start on levels 1 to 15.
+        val reachable = (1..15).map { TileStyle.forLevel(it) }.toSet()
+        for (st in listOf(TileStyle.VOXEL, TileStyle.TOY_BRICK, TileStyle.CANDY, TileStyle.MARBLE)) {
+            assertTrue("$st", st in reachable)
+        }
+        assertEquals(17, TileStyle.entries.size)
+    }
 }
