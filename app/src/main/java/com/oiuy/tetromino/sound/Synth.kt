@@ -323,7 +323,7 @@ internal object Synth {
     const val SPEAKER_HIGH_PASS = 130.0
 
     /** Short-term loudness (RMS over [LOUDNESS_WINDOW]) that a sound with weight 0.8 is matched to. */
-    const val TARGET_LOUDNESS = 0.055
+    const val TARGET_LOUDNESS = 0.065
 
     const val LOUDNESS_WINDOW = 0.05
 
