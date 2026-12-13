@@ -1,8 +1,8 @@
 package com.oiuy.tetromino.game
 
 /**
- * Presentation events the game emits for reactive visuals and haptics (the far background,
- * score popups, vibration). They never affect gameplay.
+ * Presentation events the game emits for reactive visuals, haptics and sound (the far
+ * background, score popups, vibration, soundscapes). They never affect gameplay.
  */
 sealed interface GameEvent {
     /**
@@ -18,6 +18,24 @@ sealed interface GameEvent {
         /** How big the clear feels, from [ClearStrength]. */
         val strength: Float get() = result?.let { ClearStrength.of(it) } ?: ClearStrength.forLines(lines)
     }
+
+    /** The active piece moved one column sideways. */
+    data object Moved : GameEvent
+
+    /** The active piece went down one row by soft drop (held or a single step). */
+    data object SoftDropped : GameEvent
+
+    /** A piece locked by itself (gravity or soft drop). Hard drops report [HardDropLanded] instead. */
+    data object Locked : GameEvent
+
+    /** Hold swapped the active piece. */
+    data object Held : GameEvent
+
+    /** A clear raised the level to [level]. Emitted straight after that clear's [LinesCleared]. */
+    data class LevelUp(val level: Int) : GameEvent
+
+    /** The game ended (block out or lock out). */
+    data object GameOver : GameEvent
 
     /** A T-spin that scored without clearing a row. [centerRow] is the piece's middle row. */
     data class TSpinScored(val result: ClearResult, val centerRow: Double) : GameEvent
