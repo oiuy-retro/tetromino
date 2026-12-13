@@ -28,13 +28,25 @@ internal interface Voices {
 
     /** How far (as a fraction) the player may randomly shift each play's pitch, for natural sounds. */
     fun pitchJitter(id: SoundId): Float = 0f
+
+    /** How far (as a fraction) the player may randomly lower each play's volume, so repeats differ. */
+    fun volumeJitter(id: SoundId): Float = 0f
+
+    /** This set's own loudness for [id], multiplied into the game's volume for it (0..1). */
+    fun level(id: SoundId): Float = 1f
+
+    /**
+     * True when [id]'s takes are notes in rising order and each play should step to a neighbouring
+     * one (a little tune) instead of a random take.
+     */
+    fun walksTakes(id: SoundId): Boolean = false
 }
 
 /** The sound sets offered in Options. [OFF] plays nothing. */
 enum class Soundscape(val label: String, val description: String) {
-    ZEN("Zen", "Stones on a wooden board, raked gravel, moving water"),
-    ARCADE("Arcade", "Bright FM-synth blips in the style of 80s and 90s arcade cabinets"),
-    CRYSTAL("Crystal", "Glass chimes and marimba, tuned to one calm scale"),
+    ZEN("Zen", "Go stones on a wooden board, raked gravel, moving water"),
+    ARCADE("Arcade", "Bright, punchy sampled sounds in the style of late-90s arcade cabinets"),
+    CRYSTAL("Crystal", "Glass chimes and marimba that wander through one calm scale"),
     OFF("Off", "No sound"),
     ;
 

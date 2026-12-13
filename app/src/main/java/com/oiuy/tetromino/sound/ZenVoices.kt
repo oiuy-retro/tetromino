@@ -8,7 +8,7 @@ import kotlin.math.pow
  * Zen: a stone game played on a thick wooden board in a garden.
  * Soft drop is two stones clacking, a hard drop is a stone struck down hard on the board, line
  * clears are gravel being raked (1 and 2 lines) or water being moved (3 and 4 lines), and the
- * bigger moments are singing bowls and a bamboo water knocker.
+ * bigger moments are singing bowls and a bamboo water knocker (just its knock).
  */
 internal object ZenVoices : Voices {
     override fun variants(id: SoundId): Int = when (id) {
@@ -278,7 +278,7 @@ internal object ZenVoices : Voices {
         return Synth.finish(Synth.reverb(ring, 1.0, size = 0.75, damp = 0.4, wet = 0.2), peak)
     }
 
-    /** T-spin: a bamboo water knocker tipping and striking its stone, then a trickle. */
+    /** T-spin: a bamboo water knocker tipping and striking its stone. */
     private fun bambooKnocker(rng: Rng): FloatArray {
         val modes = listOf(
             Mode(415.0, 0.16, 1.0),
@@ -291,10 +291,6 @@ internal object ZenVoices : Voices {
         Synth.mix(kon, stoneTick(rng, 0.7, 0.6, 0.05))
         val out = Synth.silence(1.0)
         Synth.mix(out, kon)
-        repeat(10) {
-            val at = 0.12 + rng.unit() * 0.55
-            Synth.mix(out, bubble(rng, rng.range(900.0, 2100.0)), at, (0.08 * rng.range(0.4, 1.0)).toFloat())
-        }
         return Synth.finish(Synth.reverb(out, 1.0, size = 0.8, damp = 0.4, wet = 0.24), 0.8)
     }
 }

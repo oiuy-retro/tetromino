@@ -70,4 +70,10 @@ class SoundCuesTest {
         assertEquals(Soundscape.DEFAULT, Soundscape.fromName("NOPE"))
         assertNull(Soundscape.OFF.voices())
     }
+
+    @Test fun hardDropStaysQuiet() {
+        // A hard drop happens all game, so even the longest drop plays well below full volume.
+        assertTrue(SoundCues.hardDropVolume(16) <= 0.5f)
+        assertTrue(SoundCues.hardDropVolume(0) < SoundCues.hardDropVolume(16))
+    }
 }
