@@ -58,10 +58,19 @@ data class ChainState(val backToBack: Boolean = false, val combo: Int = -1) {
  */
 class AiEvaluator(
     /** 0 = clear any line it can; 1 = build up for four-line clears and T-spins. */
-    private val ambition: Double,
+    ambition: Double,
     private val scoreAttack: Boolean,
+    /** What the player's assistance aims for; the opponent always plays [AssistStyle.BALANCED]. */
+    private val style: AssistStyle = AssistStyle.BALANCED,
 ) {
     private val heights = IntArray(AiBoard.W)
+
+    /** Tetris style always builds the well when calm; combo style never does. */
+    private val ambition: Double = when (style) {
+        AssistStyle.TETRIS -> maxOf(ambition, 1.0)
+        AssistStyle.COMBO -> 0.0
+        else -> ambition
+    }
 
     companion object {
         /** The column kept open for four-line clears. */
@@ -158,6 +167,20 @@ class AiEvaluator(
         v += build * 1.6 * minOf(wellDepth, 4)
         v -= build * 2.5 * wellBlocked
         if (effMax > 10) v -= 0.9 * (effMax - 10) * (effMax - 10)
+        when (style) {
+            // A slot a T can spin into is worth its overhang, more so the fuller its rows are.
+            AssistStyle.TSPIN -> {
+                val slot = tSlot(board, h)
+                if (slot >= 0) v += calm * (9.0 + 0.5 * slot)
+            }
+            // Rows one block from full line up the next clears of a combo.
+            AssistStyle.COMBO -> {
+                var ready = 0
+                for (y in 0 until maxH) if (Integer.bitCount(board.rows[y]) == AiBoard.W - 1) ready++
+                v += calm * 0.9 * minOf(ready, 8)
+            }
+            else -> {}
+        }
         // Never leave the spawn area blocked.
         if (board.rows[Game.SPAWN_TOP - 1] and 0b0001111000 != 0) v -= 400.0
         return v
@@ -190,6 +213,41 @@ class AiEvaluator(
         if (out.tSpin == TSpin.NONE && out.lines in 1..3) r -= waste * WASTE[out.lines]
         // When in danger, any clear is welcome.
         r += danger * 3.0 * out.lines
+        when (style) {
+            AssistStyle.TSPIN -> if (out.tSpin != TSpin.NONE) r += 4.0 + 4.0 * out.lines
+            AssistStyle.TETRIS -> if (out.lines == 4) r += 8.0
+            AssistStyle.COMBO -> r += 2.0 * (1 + next.combo.coerceAtMost(8))
+            else -> {}
+        }
         return r to next
+    }
+
+    /**
+     * The best T-spin slot on [board]: a gap a T can spin into, under an overhang on one side
+     * with the other side open from above. Returns how many blocks are already in the two rows
+     * the spin would fill (up to 16; 16 means a T-spin double), or -1 when there is no slot.
+     */
+    internal fun tSlot(board: AiBoard, h: IntArray = board.heights(IntArray(AiBoard.W))): Int {
+        fun filled(x: Int, y: Int) = x < 0 || x >= AiBoard.W || y < 0 || (board.rows[y] shr x) and 1 == 1
+        var best = -1
+        for (a in 0..AiBoard.W - 3) {
+            val c = a + 1
+            val b = a + 2
+            for (y in 0 until AiBoard.H - 3) {
+                if (filled(c, y) || filled(a, y + 1) || filled(c, y + 1) || filled(b, y + 1) || filled(c, y + 2)) continue
+                if (!filled(a, y) || !filled(b, y) || !filled(c, y - 1)) continue
+                val overA = filled(a, y + 2)
+                val overB = filled(b, y + 2)
+                if (overA == overB) continue
+                // The centre column is open from above, and so is the side without the overhang.
+                if (h[c] > y) continue
+                if (h[if (overA) b else a] > y + 1) continue
+                val slotBits = (1 shl a) or (1 shl c) or (1 shl b)
+                val others = Integer.bitCount(board.rows[y] and (1 shl c).inv()) +
+                    Integer.bitCount(board.rows[y + 1] and slotBits.inv())
+                if (others > best) best = others
+            }
+        }
+        return best
     }
 }

@@ -81,6 +81,39 @@ class VersusMatchTest {
         assertTrue(m.showResult)
     }
 
+    @Test fun theWinnersStackFliesOutOfTheTop() {
+        val m = play(VersusMatch(VersusRules.BATTLE, AiLevel.LEVEL_10, seed = 4, cpuProfile = AiProfile.EXPERT), 600.0)
+        assertEquals(VersusResult.LOSS, m.result)
+        assertFalse(m.player.won)
+        assertTrue(m.cpu.won)
+        assertEquals(GameState.OVER, m.cpu.state)
+        assertTrue(m.cpu.gameOverEffect!!.upward)
+        assertFalse(m.player.gameOverEffect!!.upward)
+        assertFalse(m.showResult)
+        repeat(60 * 6) { m.tick(1 / 60.0) }
+        assertTrue(m.showResult)
+    }
+
+    @Test fun scoreAttackEndsBothBoards() {
+        val m = VersusMatch(
+            VersusRules.SCORE_ATTACK, AiLevel.LEVEL_10, seed = 3, cpuProfile = AiProfile.SKILLED,
+            autoPlayer = AiPlayer(AiProfile.SKILLED, true, Random(8)),
+        )
+        play(m, 200.0)
+        assertEquals(GameState.OVER, m.player.state)
+        assertEquals(GameState.OVER, m.cpu.state)
+        when (m.result) {
+            VersusResult.WIN -> assertTrue(m.player.won && !m.cpu.won)
+            VersusResult.LOSS -> assertTrue(m.cpu.won && !m.player.won)
+            else -> assertTrue(!m.cpu.won && !m.player.won)
+        }
+    }
+
+    @Test fun hypeChangesOnlyThePlayersPieces() {
+        val m = VersusMatch(VersusRules.BATTLE, AiLevel.LEVEL_10, seed = 11, cpuProfile = AiProfile.CASUAL, hype = AiLevel.LEVEL_20)
+        assertEquals(m.player.current!!.type, m.cpu.current!!.type)
+    }
+
     @Test fun masterBeatsRookieInABattle() {
         var masterWins = 0
         for (seed in 1L..3L) {
