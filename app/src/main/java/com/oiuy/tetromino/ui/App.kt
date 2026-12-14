@@ -61,6 +61,7 @@ fun TetrominoApp(settings: Settings) {
                     tapRotatesClockwise = settings.tapRotatesClockwise,
                     onExit = { screen = Screen.VERSUS_SETUP },
                     sounds = sounds,
+                    rotationAssist = settings.rotationAssist,
                 )
             }
         }
@@ -127,6 +128,8 @@ private fun OptionsScreen(settings: Settings, sounds: GameSounds, onBack: () -> 
             RadioButton(selected = !cw, onClick = { cw = false; settings.tapRotatesClockwise = false })
             Text("Counterclockwise", color = Color.White)
         }
+        Spacer(Modifier.height(24.dp))
+        RotationAssistOption(settings)
         Spacer(Modifier.height(24.dp))
         TileStylePicker(settings)
         Spacer(Modifier.height(24.dp))

@@ -57,6 +57,8 @@ import com.oiuy.tetromino.game.Game
 import com.oiuy.tetromino.game.GameOverEffect
 import com.oiuy.tetromino.game.GameState
 import com.oiuy.tetromino.game.HardDropEffect
+import com.oiuy.tetromino.ai.AiLevel
+import com.oiuy.tetromino.ai.RotationAssist
 import com.oiuy.tetromino.game.LineClearEffect
 import com.oiuy.tetromino.game.PieceType
 import com.oiuy.tetromino.game.TSpin
@@ -82,9 +84,14 @@ fun GameScreen(
     onHighScore: (Long) -> Unit,
     onExit: () -> Unit,
     sounds: GameSounds? = null,
+    /** One-hand rotation assist level, or null when it is off. */
+    rotationAssist: AiLevel? = null,
 ) {
     var gameId by remember { mutableIntStateOf(0) }
-    val game = remember(gameId) { Game(startLevel = startLevel) }
+    val game = remember(gameId) {
+        val assist = rotationAssist?.let { RotationAssist(it) }
+        Game(startLevel = startLevel, spawnRotation = assist?.let { a -> { g: Game -> a.rotationFor(g) } })
+    }
     var frame by remember { mutableLongStateOf(0L) }
     var best by remember(highScore) { mutableLongStateOf(highScore) }
     // Bumped on ON_RESUME so withFrameNanos is restarted if the previous clock hung.
@@ -196,6 +203,7 @@ fun GameScreen(settings: com.oiuy.tetromino.Settings, sounds: GameSounds? = null
         onHighScore = { settings.highScore = it },
         onExit = onExit,
         sounds = sounds,
+        rotationAssist = settings.rotationAssist,
     )
 }
 
