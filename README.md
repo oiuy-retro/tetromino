@@ -30,11 +30,12 @@ This is a fan project. It is not affiliated with, endorsed by, or associated wit
 
 ## Sound
 
-Options > Sound picks one of three soundscapes, or Off. The choice is saved on the device.
+Options > Sound picks one of four soundscapes, or Off. The choice is saved on the device.
 
 - **Zen:** stones and wood. Soft drop is two stones clacking, a hard drop is a stone struck down on a thick wooden game board, line clears are gravel being raked (single and double) or water being moved (triple and Tetris), singing bowls mark combos, level-ups and the end of the game, and a bamboo knocker marks T-spins.
 - **Arcade:** late-90s Japanese arcade puzzle cabinet style, when sound boards played rich sampled percussion, wood hits, brass stabs and pads through a big reverb. Moves and rotations are soft wood and plastic block taps, locks a wooden thock, hard drops a padded drum and timpani hit, clears warm mallet runs over a pad that grow with the clear, a Tetris an orchestra-style stab with a brass chord, level-ups a brass fanfare. One output stage gives the set its character: mild saturation, a dip in the harsh 2-5 kHz region, a roll-off above about 8 kHz and a warm plate-style reverb. All sounds and phrases are original.
 - **Crystal:** glass chimes and a soft marimba in a bright hall, all in one pentatonic scale so overlapping sounds stay in tune. Moves, rotations, drops and locks step to a neighbouring note each time, so play makes a little tune.
+- **Handheld:** mid-2000s pocket console puzzle game style: tiny chip blips stepped on a 60 Hz sequencer, quick pitch glides and trills, a buzzy rising hard drop, blip runs for clears that grow with the clear, a low rumble for level-up and a gritty crumble for game over, most with a quieter sequencer echo. A light 10-bit grain and a roll-off above about 6.5 kHz give it a low-rate sound. All sounds and phrases are original.
 
 Every sound is synthesised by the app's own code (`app/src/main/java/com/oiuy/tetromino/sound`), so there are no recorded samples. The first time a soundscape is chosen it takes a moment to make, then it loads from the cache. Hard drops are kept quiet, since they happen all game. To protect small speakers, every sound peaks at -12 dBFS or lower, sounds are matched by loudness, everything below about 130 Hz is filtered out, and at most six sounds play at once, ducked or thinned when they pile up so the total never clips. Sounds play as game sound effects at media volume. The game never asks for audio focus, so music, podcasts and calls in other apps keep playing underneath; choose Off for silence.
 
