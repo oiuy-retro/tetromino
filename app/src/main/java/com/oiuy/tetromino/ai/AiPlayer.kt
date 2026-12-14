@@ -33,7 +33,7 @@ class AiBrain(
     /** Choose the plan for [game]'s current piece, or null if there is no piece. */
     fun plan(game: Game): AiPlan? {
         val cur = game.current ?: return null
-        val board = AiBoard.of(game.board)
+        val board = AiBoard.of(game)
         val queue = game.nextQueue(2)
         val chain = ChainState(game.backToBack, game.combo)
         val incoming = game.incomingGarbage
@@ -101,6 +101,16 @@ class AiBrain(
         return best
     }
 
+    /**
+     * Whether to start a surge now: on a full meter, or early when garbage is piling up (a surge
+     * holds it off and its big clear cancels it). Never with less than the game's minimum charge.
+     */
+    fun wantsSurge(game: Game): Boolean {
+        if (!game.canSurge) return false
+        if (game.surgeCharge >= 1.0 - 1e-9) return true
+        return game.garbageEnabled && game.incomingGarbage >= 6 && game.surgeCharge >= 0.5
+    }
+
     companion object {
         /** Where [type] would appear after a hold, as the game places a fresh piece. */
         fun spawnOf(type: PieceType): ActivePiece {
@@ -142,6 +152,7 @@ class AiPlayer(
             inputs = 0
             timer = if (holdJustUsed) level.actionSeconds else level.thinkSeconds * jitter()
             holdJustUsed = false
+            if (brain.wantsSurge(game)) game.activateSurge()
         }
         timer -= seconds
         var guard = 8
