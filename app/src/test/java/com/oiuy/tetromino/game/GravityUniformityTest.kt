@@ -31,14 +31,14 @@ class GravityUniformityTest {
     private val jittery = Random(7).let { r -> List(200) { 0.002 + r.nextDouble() * 0.03 } }
 
     @Test fun spawnPlacesEveryPieceWithTheSameBottomRow() {
-        val bottoms = PieceType.entries.map { bottom(gameStartingWith(it, 1)) }
+        val bottoms = PieceType.PLAYABLE.map { bottom(gameStartingWith(it, 1)) }
         assertEquals("all spawn bottoms: $bottoms", 1, bottoms.toSet().size)
     }
 
     @Test fun allPiecesFallIdenticallyAtEveryLevel() {
         for (level in 1..20) for (dts in listOf(steady, jittery)) {
             val reference = timeline(PieceType.O, level, dts)
-            for (t in PieceType.entries) {
+            for (t in PieceType.PLAYABLE) {
                 assertEquals("level $level piece $t", reference, timeline(t, level, dts))
             }
         }
@@ -47,7 +47,7 @@ class GravityUniformityTest {
     @Test fun fallRateMatchesTheGravityCurveForEveryPiece() {
         for (level in listOf(1, 3, 6, 9, 11)) {
             val spr = Scoring.secondsPerRow(level)
-            for (t in PieceType.entries) {
+            for (t in PieceType.PLAYABLE) {
                 val g = gameStartingWith(t, level)
                 val start = bottom(g)
                 // Fall for at most 15 rows' worth of time, which never reaches the floor.
@@ -73,7 +73,7 @@ class GravityUniformityTest {
 
     @Test fun rotatedPiecesFallAtTheSameRateToo() {
         for (level in listOf(2, 8)) {
-            for (t in PieceType.entries) {
+            for (t in PieceType.PLAYABLE) {
                 val rates = Rotation.entries.map { r ->
                     val g = newGame(1, level); g.clearBoard()
                     g.debugSetCurrent(ActivePiece(t, r, 3, 30))

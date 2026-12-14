@@ -11,6 +11,13 @@ enum class GameState { PLAYING, PAUSED, OVER }
 class Game(
     val startLevel: Int = 1,
     random: Random = Random.Default,
+    /**
+     * Versus battle rules: clears send garbage rows (see [Attack]) and incoming rows rise from
+     * the bottom. Off in single-player, where nothing here changes.
+     */
+    val garbageEnabled: Boolean = false,
+    /** Picks the gap column of each incoming garbage batch. */
+    private val garbageRandom: Random = Random.Default,
 ) {
     companion object {
         const val WIDTH = 10
@@ -107,6 +114,18 @@ class Game(
     private var bufferedHold = false
     /** Seconds left of the line-clear entry delay. 0 when none is running. */
     var entryDelayRemaining = 0.0
+        private set
+    /** Garbage batches waiting to rise, oldest first (rows per batch). Versus only. */
+    private val incoming = ArrayDeque<Int>()
+    /** Rows waiting to rise from the bottom (shown as a meter beside the field). */
+    val incomingGarbage: Int get() = incoming.sum()
+    /** Rows this game has sent that the match has not collected yet (see [takeOutgoingGarbage]). */
+    private var outgoing = 0
+    /** Total rows sent to the opponent this game, after cancelling incoming garbage. */
+    var garbageSent = 0
+        private set
+    /** Total garbage rows that rose into this board. */
+    var garbageReceived = 0
         private set
     /** Presentation events (line clears, ...) for reactive visuals. The UI drains these each frame. */
     val events = GameEventQueue()
@@ -592,6 +611,7 @@ class Game(
             }
             collapseFullRows(full)
             applyScore(cleared, tSpin)
+            lastClear?.let { sendGarbage(Attack.rowsSent(it)) }
             canHold = true
             pendingSpawn = bag.next()
             val effect = LineClearTiming.create(falling, frozen, cleared).copy(
@@ -612,6 +632,8 @@ class Game(
                 lastClear?.let { events.push(GameEvent.TSpinScored(it, (rows.min() + rows.max()) / 2.0 + 0.5)) }
             }
             canHold = true
+            // A lock that clears nothing lets waiting garbage rise before the next piece.
+            if (incoming.isNotEmpty() && !riseGarbage()) return
             if (slide != null) {
                 hardDropEffect = slide
                 hardDropBoard = snapshot
@@ -620,6 +642,69 @@ class Game(
                 spawn(bag.next())
             }
         }
+    }
+
+    // ---------------------------------------------------------------- versus garbage
+
+    /**
+     * Garbage from the opponent: [rows] grey rows with one gap, which rise after this game's
+     * next lock that clears nothing. Clears made before then cancel it first.
+     */
+    fun receiveGarbage(rows: Int) {
+        if (!garbageEnabled || rows <= 0 || state == GameState.OVER) return
+        incoming.addLast(rows)
+    }
+
+    /** Rows sent since the last call, for the match to pass to the opponent. */
+    fun takeOutgoingGarbage(): Int {
+        val rows = outgoing
+        outgoing = 0
+        return rows
+    }
+
+    /** A clear's attack first cancels waiting garbage; whatever is left goes to the opponent. */
+    private fun sendGarbage(attack: Int) {
+        if (!garbageEnabled || attack <= 0) return
+        var left = attack
+        while (left > 0 && incoming.isNotEmpty()) {
+            val first = incoming.removeFirst()
+            if (first > left) { incoming.addFirst(first - left); left = 0 } else left -= first
+        }
+        if (left > 0) {
+            outgoing += left
+            garbageSent += left
+            events.push(GameEvent.GarbageSent(left))
+        }
+    }
+
+    /**
+     * Push the stack up by up to [Attack.MAX_RISE_PER_LOCK] rows of waiting garbage. Each batch
+     * has one gap column. Returns false if the stack was pushed out of the top (game over).
+     */
+    private fun riseGarbage(): Boolean {
+        var budget = Attack.MAX_RISE_PER_LOCK
+        var risen = 0
+        while (budget > 0 && incoming.isNotEmpty()) {
+            val batch = incoming.removeFirst()
+            val rows = minOf(batch, budget)
+            if (batch > rows) incoming.addFirst(batch - rows)
+            budget -= rows
+            val gap = garbageRandom.nextInt(WIDTH)
+            for (y in HEIGHT - rows until HEIGHT) {
+                if (board[y].any { it != null }) {
+                    endGame("top out")
+                    return false
+                }
+            }
+            for (y in HEIGHT - 1 downTo rows) board[y] = board[y - rows]
+            for (y in 0 until rows) board[y] = Array(WIDTH) { x -> if (x == gap) null else PieceType.G }
+            risen += rows
+        }
+        if (risen > 0) {
+            garbageReceived += risen
+            events.push(GameEvent.GarbageRisen(risen))
+        }
+        return true
     }
 
     private fun startLineClear(effect: LineClearEffect) {

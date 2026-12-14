@@ -56,7 +56,7 @@ class TilePreviewRender {
         drawRect(Color(0xFF0E0E16))
         // A row of big blocks: the seven pieces, the grey held piece and a flashing S.
         val big = 72f
-        val singles = PieceType.entries.map { Color(it.argb) } + Color(0xFF6A6A74) + lerp(Color(PieceType.S.argb), Color.White, 0.5f)
+        val singles = PieceType.PLAYABLE.map { Color(it.argb) } + Color(0xFF6A6A74) + lerp(Color(PieceType.S.argb), Color.White, 0.5f)
         singles.forEachIndexed { i, c -> drawTile(style, Offset(12f + i * (big + 6f), 40f), big, c, level = level) }
         // A small board with a stack and a landing shadow, at a typical phone cell size.
         val cell = 37f
@@ -99,7 +99,7 @@ class TilePreviewRender {
         // Console 1989 at all ten level palettes.
         val levels = render(10 * 8 * 40 + 40, 140) {
             drawRect(Color(0xFF0E0E16))
-            for (lv in 1..10) PieceType.entries.forEachIndexed { i, p ->
+            for (lv in 1..10) PieceType.PLAYABLE.forEachIndexed { i, p ->
                 val x = 12f + (lv - 1) * 8 * 40f + (i % 4) * 36f
                 val y = 30f + (i / 4) * 36f
                 drawTile(TileStyle.CONSOLE_89, Offset(x, y), 36f, Color(p.argb), level = lv)
@@ -110,7 +110,7 @@ class TilePreviewRender {
         // Block-world close-up: each block at 160 pixels.
         val close = render(8 * 170 + 10, 200) {
             drawRect(Color(0xFF0E0E16))
-            val cs = PieceType.entries.map { Color(it.argb) } + Color(0xFF6A6A74)
+            val cs = PieceType.PLAYABLE.map { Color(it.argb) } + Color(0xFF6A6A74)
             cs.forEachIndexed { i, c -> drawTile(TileStyle.VOXEL, Offset(10f + i * 170f, 30f), 160f, c) }
         }
         label(close, "Block world close-up", 10f, 22f, 18f)

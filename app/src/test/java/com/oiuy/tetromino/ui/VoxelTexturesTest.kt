@@ -11,8 +11,8 @@ class VoxelTexturesTest {
     private fun b(p: Int) = p and 0xFF
 
     @Test fun everyPieceGetsItsOwnBlock() {
-        val materials = PieceType.entries.map { VoxelMaterial.forColor(Color(it.argb)) }
-        assertEquals(PieceType.entries.size, materials.toSet().size)
+        val materials = PieceType.PLAYABLE.map { VoxelMaterial.forColor(Color(it.argb)) }
+        assertEquals(PieceType.PLAYABLE.size, materials.toSet().size)
         assertEquals(VoxelMaterial.GRASS, VoxelMaterial.forColor(Color(PieceType.S.argb)))
         assertEquals(VoxelMaterial.DIAMOND_ORE, VoxelMaterial.forColor(Color(PieceType.I.argb)))
         assertEquals(VoxelMaterial.TNT, VoxelMaterial.forColor(Color(PieceType.Z.argb)))

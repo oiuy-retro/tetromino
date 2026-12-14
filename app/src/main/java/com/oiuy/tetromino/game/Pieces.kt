@@ -22,7 +22,19 @@ enum class PieceType(val argb: Long, spawnRows: List<String>) {
     S(0xFF00F000, listOf(".##", "##.", "...")),
     Z(0xFFF00000, listOf("##.", ".##", "...")),
     J(0xFF0000F0, listOf("#..", "###", "...")),
-    L(0xFFF0A000, listOf("..#", "###", "..."));
+    L(0xFFF0A000, listOf("..#", "###", "...")),
+
+    /**
+     * Not a playable piece: the grey blocks that rise from the bottom in a versus battle.
+     * It is only ever written into the board, never dealt by the bag or moved. Its grey is the
+     * same one the dimmed held piece uses, so every block style already has a look for it.
+     */
+    G(0xFF6A6A74, listOf("#"));
+
+    companion object {
+        /** The seven tetrominoes the bag deals (every type except [G]). */
+        val PLAYABLE: List<PieceType> = entries.filter { it != G }
+    }
 
     /** Bounding box side length. */
     val size: Int = spawnRows.size
