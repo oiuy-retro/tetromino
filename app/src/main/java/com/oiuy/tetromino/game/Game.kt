@@ -26,6 +26,11 @@ class Game(
      * a rotate buffered for the spawn, so their own choice wins.
      */
     private val spawnRotation: ((Game) -> Rotation?)? = null,
+    /**
+     * Where pieces come from. Null uses the guideline 7-bag drawn from [random]. Classic mode
+     * passes [TrueRandom]; the hype assist wraps either one.
+     */
+    pieceSource: PieceSource? = null,
 ) {
     companion object {
         const val WIDTH = 10
@@ -56,7 +61,7 @@ class Game(
             maxOf(FIRST_SLIDE_GRACE_FLOOR, (FIRST_SLIDE_DWELL - 1.0) * Scoring.secondsPerRow(level))
     }
 
-    private val bag = Bag(random)
+    private val bag: PieceSource = pieceSource ?: Bag(random)
 
     /** board[y][x] = piece colour type, or null. y = 0 is the bottom row. */
     val board: Array<Array<PieceType?>> = Array(HEIGHT) { arrayOfNulls<PieceType>(WIDTH) }
@@ -192,6 +197,7 @@ class Game(
         }
 
     init {
+        bag.attach(this)
         spawn(bag.next())
     }
 
@@ -798,6 +804,35 @@ class Game(
         val extra = current?.cells()?.map { it to current!!.type } ?: emptyList()
         gameOverEffect = GameOverCollapse.create(board, extra)
     }
+
+    /**
+     * Versus: this side won. The game stops and the stack leaves out of the top, top row first
+     * (see [GameOverCollapse.createVictory]). [state] becomes [GameState.OVER] so the board
+     * freezes like a finished game; [won] tells the two endings apart.
+     */
+    fun endAsWinner() {
+        if (state == GameState.OVER) return
+        events.push(GameEvent.Won)
+        state = GameState.OVER
+        gameOverReason = "win"
+        won = true
+        softDropping = false
+        clearHardDropPresentation()
+        lineClearEffect = null
+        val extra = current?.cells()?.map { it to current!!.type } ?: emptyList()
+        gameOverEffect = GameOverCollapse.createVictory(board, extra)
+    }
+
+    /** Versus: this side lost without topping out (score attack ran out of time). Plays the usual collapse. */
+    fun endAsLoser(reason: String) {
+        if (state == GameState.OVER) return
+        lineClearEffect = null
+        endGame(reason)
+    }
+
+    /** True once [endAsWinner] ended this game. */
+    var won = false
+        private set
 
     private fun clearHardDropPresentation() {
         hardDropEffect = null
