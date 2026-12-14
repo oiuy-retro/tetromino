@@ -13,7 +13,7 @@ object ClearStrength {
      * is 1, a double 1.8, a triple 2.7 and a Tetris 4.
      */
     fun of(r: ClearResult): Float {
-        var s = when (r.lines) {
+        var s = if (r.surge && r.lines > 4) 4.0f + 0.3f * (r.lines - 4) else when (r.lines) {
             0 -> 0.7f
             1 -> 1.0f
             2 -> 1.8f
@@ -39,6 +39,7 @@ object ClearStrength {
 object ClearNames {
     /** Main name, for example "TETRIS", "T-SPIN DOUBLE", "MINI T-SPIN" or "SINGLE". */
     fun title(r: ClearResult): String {
+        if (r.surge) return "${r.lines}-LINE SURGE"
         val lines = arrayOf("", "SINGLE", "DOUBLE", "TRIPLE", "TETRIS")[r.lines.coerceIn(0, 4)]
         return when (r.tSpin) {
             TSpin.FULL -> if (r.lines == 0) "T-SPIN" else "T-SPIN $lines"

@@ -20,13 +20,29 @@ This is a fan project. It is not affiliated with, endorsed by, or associated wit
 
 ## Controls and gestures
 
-- Tap: rotate. The Options screen chooses clockwise or counterclockwise. That setting is saved on the device.
+- Tap: rotate. Options > Controls chooses clockwise or counterclockwise. That setting is saved on the device.
 - Drag left or right: move the piece one column for about every 0.9 cell-widths of finger travel. The piece follows the finger back and forth.
 - Slow drag down: soft drop. The piece falls at 20 times gravity while the finger stays down, for 1 point per row. It does not lock the moment it lands; the normal lock delay still applies. Lifting the finger stops it. Once it has started, a small upward movement of about a quarter of a cell also stops it. After the piece has landed, a sideways move of about half a cell with the same finger switches to sliding so you can still tuck or rotate it during the lock delay. You can also lift and swipe or tap as usual.
 - Fast flick down: hard drop, decided when the finger lifts. It needs a flick faster than about 1000 dp per second that travels at least three quarters of a cell. A long but slow drag is a soft drop, never a hard drop. The piece slides to the ground in 40 to 70 milliseconds, leaving a trail that fades as the next piece appears.
 - Swipe up: hold (store the current piece, or swap it with the held piece). A swipe that never soft-dropped still holds if it travels at least two cells, or is a fast flick (at least about 1000 dp per second) of at least one cell. After a soft drop, only a deliberate fast flick up holds; a slow move up never does.
 - Pause button: top-right corner. The Pause screen offers Resume, Restart, and Quit to menu.
 - A second finger can tap to rotate while the first is sliding or soft dropping. That second touch does not move or drop the piece.
+
+## Home screen and menus
+
+The home screen shows the level 20 Grandmaster CPU playing a game of its own behind the menu, dimmed so the menu stays readable; a new game starts when it tops out. The menu has one Play group (Marathon, Classic, Versus CPU) and Options. Options is a list of five sections, each on its own page with the current settings shown under its name: Controls (tap rotation and the gesture guide), Gameplay (starting level and Surge), Assists (one-hand rotation assist, hype mode and the assistance style), Look (block style) and Sound. Every setting keeps its saved value.
+
+Text uses two bundled fonts under the SIL Open Font License 1.1: Bungee for titles and clear popups, and Chakra Petch for everything else. Their licences are in `app/src/main/assets/licenses`.
+
+## Surge
+
+Options > Gameplay > Surge (off by default) adds a mechanic where cleared lines stack at the bottom into one big clear. Clearing lines fills a meter shown as a ring beside the Pause button; 12 lines fill it. Tap the ring once it is at least a quarter full to start a surge, which lasts 20 seconds at a full meter and less with less charge. While it runs:
+
+- Lines you complete do not clear. They sink to the very bottom of the well, under any lines already packed, and everything that sat below them rises to make room, so the stack above keeps its place. Packed lines are tinted gold, with a gold edge along the top of the pile.
+- Gravity is four times slower, and no points, combos, back-to-back or garbage are counted. In Versus, garbage sent to you waits until the surge ends.
+- The surge ends early if packing lifts the stack to 16 rows, so it cannot push you out of the top by itself.
+
+When time runs out, the next piece that locks clears the whole pile as one surge clear: 50 points times the number of lines squared, times the level (so 10 lines are worth 5,000 at level 1), counted as one combo step, and four lines or more count as a difficult clear for back-to-back. In a battle a pile of four or more sends one garbage row per line, up to 20. Surge works in Marathon, Classic and Versus CPU, where both sides have it and the CPU starts its own surges: when its meter is full, or early when a lot of garbage is waiting. Surge is an original mechanic for this game.
 
 ## Sound
 
@@ -133,4 +149,4 @@ The release APK is written under `app/build/outputs/apk/release/`. Keep the keys
 
 ## License
 
-The project's own source and documentation are under the MIT License. See LICENSE. Android, Gradle, Kotlin, and Jetpack libraries keep their own licenses.
+The project's own source and documentation are under the MIT License. See LICENSE. Android, Gradle, Kotlin, and Jetpack libraries keep their own licenses. The bundled fonts Bungee and Chakra Petch are under the SIL Open Font License 1.1; their licence texts are in `app/src/main/assets/licenses`.
