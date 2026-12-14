@@ -1,0 +1,75 @@
+package com.oiuy.tetromino.ai
+
+import com.oiuy.tetromino.game.Game
+import com.oiuy.tetromino.game.GameEvent
+import com.oiuy.tetromino.game.GameState
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.random.Random
+
+class AiSurgeTest {
+    @Test fun simPacksFullRowsUnderThePile() {
+        val rows = IntArray(AiBoard.H)
+        rows[0] = AiBoard.FULL           // already packed
+        rows[1] = AiBoard.FULL xor 1     // gap at column 0
+        rows[2] = AiBoard.FULL xor 1
+        val b = AiBoard(rows, floor = 1, surging = true)
+        // A vertical I in column 0 fills rows 1..4.
+        val out = AiSim.lock(b, Placement(com.oiuy.tetromino.game.PieceType.I, 1, -2, 4, false, com.oiuy.tetromino.game.TSpin.NONE))
+        assertTrue(out.packed)
+        assertEquals(2, out.lines)
+        assertEquals(3, out.board.floor)
+        for (y in 0 until 3) assertEquals(AiBoard.FULL, out.board.rows[y])
+        // The I's top two cells stay where they were (rows 3 and 4).
+        assertEquals(1, out.board.rows[3])
+        assertEquals(1, out.board.rows[4])
+    }
+
+    @Test fun aSurgeEndingClearsThePileInTheSim() {
+        val rows = IntArray(AiBoard.H)
+        for (y in 0 until 5) rows[y] = AiBoard.FULL
+        rows[5] = 1
+        val b = AiBoard(rows, floor = 5, surging = false)
+        val out = AiSim.lock(b, Placement(com.oiuy.tetromino.game.PieceType.O, 0, 4, 7, false, com.oiuy.tetromino.game.TSpin.NONE))
+        assertTrue(out.release)
+        assertEquals(5, out.lines)
+        assertEquals(0, out.board.floor)
+        assertEquals(1, out.board.rows[0])
+    }
+
+    @Test fun cpuPlaysABattleWithSurge() {
+        val m = com.oiuy.tetromino.versus.VersusMatch(
+            com.oiuy.tetromino.versus.VersusRules.BATTLE, AiLevel.LEVEL_15, seed = 4, surge = true,
+        )
+        var surges = 0
+        var t = 0.0
+        while (m.result == null && t < 90.0) {
+            m.tick(1 / 60.0)
+            m.player.events.drain { }
+            m.cpu.events.drain { e -> if (e == GameEvent.SurgeStarted) surges++ }
+            t += 1 / 60.0
+        }
+        assertTrue(m.player.surgeEnabled && m.cpu.surgeEnabled)
+        assertTrue("the CPU started a surge", surges > 0)
+    }
+
+    @Test fun grandmasterSurgesAndSurvives() {
+        val g = Game(1, Random(5), surgeEnabled = true)
+        val ai = AiPlayer(AiLevel.LEVEL_20.profile, scoreAttack = true, random = Random(6))
+        var surges = 0
+        var packed = 0
+        var t = 0.0
+        while (t < 240.0 && g.state == GameState.PLAYING) {
+            ai.update(g, 1 / 60.0)
+            g.tick(1 / 60.0)
+            g.events.drain { e ->
+                if (e == GameEvent.SurgeStarted) surges++
+                if (e is GameEvent.SurgePacked) packed += e.lines
+            }
+            t += 1 / 60.0
+        }
+        assertEquals(GameState.PLAYING, g.state)
+        assertTrue("the CPU started a surge", surges > 0)
+        assertTrue("the CPU packed lines", packed > 0)
+    }
+}

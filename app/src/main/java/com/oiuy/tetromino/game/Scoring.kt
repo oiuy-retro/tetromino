@@ -10,6 +10,8 @@ data class ClearResult(
     val combo: Int,
     val perfectClear: Boolean,
     val points: Int,
+    /** A surge clearing its packed pile ([lines] can be far more than four). */
+    val surge: Boolean = false,
 )
 
 /** Guideline scoring (tetris.wiki/Scoring, "Recent guideline compatible games"). */
