@@ -59,6 +59,7 @@ import com.oiuy.tetromino.game.GameState
 import com.oiuy.tetromino.game.HardDropEffect
 import com.oiuy.tetromino.ai.AiLevel
 import com.oiuy.tetromino.ai.RotationAssist
+import com.oiuy.tetromino.ai.AssistStyle
 import com.oiuy.tetromino.ai.HypeDealer
 import com.oiuy.tetromino.game.Bag
 import com.oiuy.tetromino.game.PieceSource
@@ -94,15 +95,17 @@ fun GameScreen(
     hype: AiLevel? = null,
     /** Classic: every piece picked at random on its own, with no 7-bag. */
     trueRandom: Boolean = false,
+    /** What the rotation assist and hype mode aim for. */
+    assistStyle: AssistStyle = AssistStyle.BALANCED,
 ) {
     var gameId by remember { mutableIntStateOf(0) }
     val game = remember(gameId) {
-        val assist = rotationAssist?.let { RotationAssist(it) }
+        val assist = rotationAssist?.let { RotationAssist(it, style = assistStyle) }
         val base: PieceSource = if (trueRandom) TrueRandom() else Bag()
         Game(
             startLevel = startLevel,
             spawnRotation = assist?.let { a -> { g: Game -> a.rotationFor(g) } },
-            pieceSource = hype?.let { HypeDealer(base, it) } ?: base,
+            pieceSource = hype?.let { HypeDealer(base, it, style = assistStyle) } ?: base,
         )
     }
     var frame by remember { mutableLongStateOf(0L) }
@@ -225,6 +228,7 @@ fun GameScreen(
         rotationAssist = settings.rotationAssist,
         hype = settings.hype,
         trueRandom = classic,
+        assistStyle = settings.assistStyle,
     )
 }
 

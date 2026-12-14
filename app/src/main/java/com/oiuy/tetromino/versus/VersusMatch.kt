@@ -1,6 +1,7 @@
 package com.oiuy.tetromino.versus
 
 import com.oiuy.tetromino.ai.AiLevel
+import com.oiuy.tetromino.ai.AssistStyle
 import com.oiuy.tetromino.ai.AiPlayer
 import com.oiuy.tetromino.ai.AiProfile
 import com.oiuy.tetromino.ai.RotationAssist
@@ -50,13 +51,15 @@ class VersusMatch(
      * only, so in score attack the two sides no longer get exactly the same order.
      */
     hype: AiLevel? = null,
+    /** What the player's rotation assist and hype mode aim for; the CPU itself is unchanged. */
+    assistStyle: AssistStyle = AssistStyle.BALANCED,
 ) {
     private val battle = rules == VersusRules.BATTLE
-    private val rotationAssist = assist?.let { RotationAssist(it, rules == VersusRules.SCORE_ATTACK) }
+    private val rotationAssist = assist?.let { RotationAssist(it, rules == VersusRules.SCORE_ATTACK, style = assistStyle) }
     val player = Game(
         startLevel, Random(seed), battle, Random(seed xor 0x5A5A5A5AL),
         spawnRotation = rotationAssist?.let { a -> { g: Game -> a.rotationFor(g) } },
-        pieceSource = hype?.let { HypeDealer(Bag(Random(seed)), it, rules == VersusRules.SCORE_ATTACK, Random(seed + 11)) },
+        pieceSource = hype?.let { HypeDealer(Bag(Random(seed)), it, rules == VersusRules.SCORE_ATTACK, Random(seed + 11), assistStyle) },
     )
     val cpu = Game(startLevel, Random(seed), battle, Random(seed xor 0x3C3C3C3CL))
     private val ai = AiPlayer(cpuProfile, rules == VersusRules.SCORE_ATTACK, Random(seed + 7))

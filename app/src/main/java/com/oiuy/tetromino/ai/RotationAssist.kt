@@ -19,14 +19,21 @@ class RotationAssist(
     /** Judge clears by points (single player, score attack) rather than garbage sent (battle). */
     scoreAttack: Boolean = true,
     random: Random = Random.Default,
+    /** What the assist aims for: T-spins, four-line clears, combos, or a balance (the default). */
+    style: AssistStyle = AssistStyle.BALANCED,
 ) {
-    constructor(level: AiLevel, scoreAttack: Boolean = true, random: Random = Random.Default) :
-        this(level.profile, scoreAttack, random)
+    constructor(
+        level: AiLevel,
+        scoreAttack: Boolean = true,
+        random: Random = Random.Default,
+        style: AssistStyle = AssistStyle.BALANCED,
+    ) : this(level.profile, scoreAttack, random, style)
 
     private val brain = AiBrain(
         profile.copy(usesHold = false, usesSoftDrop = false),
         scoreAttack,
         random,
+        style,
     )
 
     /** The orientation for [game]'s piece that has just appeared, or null to leave it as it is. */

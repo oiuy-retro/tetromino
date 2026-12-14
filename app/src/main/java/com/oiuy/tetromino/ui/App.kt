@@ -66,6 +66,7 @@ fun TetrominoApp(settings: Settings) {
                     sounds = sounds,
                     rotationAssist = settings.rotationAssist,
                     hype = settings.hype,
+                    assistStyle = settings.assistStyle,
                 )
             }
         }
@@ -147,6 +148,8 @@ private fun OptionsScreen(settings: Settings, sounds: GameSounds, onBack: () -> 
         RotationAssistOption(settings)
         Spacer(Modifier.height(24.dp))
         HypeOption(settings)
+        Spacer(Modifier.height(24.dp))
+        AssistStyleOption(settings)
         Spacer(Modifier.height(24.dp))
         TileStylePicker(settings)
         Spacer(Modifier.height(24.dp))

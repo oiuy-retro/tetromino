@@ -28,13 +28,15 @@ class HypeDealer(
     /** Judge clears by points (single player, score attack) rather than garbage sent (battle). */
     scoreAttack: Boolean = true,
     private val random: Random = Random.Default,
+    /** What the dealing aims for: T-spins, four-line clears, combos, or a balance (the default). */
+    private val style: AssistStyle = AssistStyle.BALANCED,
 ) : PieceSource {
     private class Slot(val type: PieceType, val group: Int)
 
     private val queue = ArrayDeque<Slot>()
     private var nextGroup = 0
     private var game: Game? = null
-    private val eval = AiEvaluator(level.profile.ambition, scoreAttack)
+    private val eval = AiEvaluator(level.profile.ambition, scoreAttack, style)
 
     /** Chance of moving the best piece of the bag to the front (the rest of the time, plain order). */
     val bestChance: Double = 0.3 + 0.7 * (level.ordinal / 11.0).coerceAtMost(1.0)
@@ -112,6 +114,16 @@ class HypeDealer(
                 if (!board.fits(type, rot, x, y)) continue
                 while (board.fits(type, rot, x, y - 1)) y--
                 val out = AiSim.lock(board, Placement(type, rot, x, y, false, TSpin.NONE))
+                val (r, _) = eval.clear(out, chain, height, incoming)
+                val v = r + eval.board(out.board, incoming)
+                if (best == null || v > best.first) best = v to out.board
+            }
+        }
+        // Straight drops never spin, so in T-spin style also try the T-spins a player could make.
+        if (style == AssistStyle.TSPIN && type == PieceType.T) {
+            for (p in PlacementSearch(board).search(AiBrain.spawnOf(type), true)) {
+                if (p.tSpin == TSpin.NONE) continue
+                val out = AiSim.lock(board, p)
                 val (r, _) = eval.clear(out, chain, height, incoming)
                 val v = r + eval.board(out.board, incoming)
                 if (best == null || v > best.first) best = v to out.board

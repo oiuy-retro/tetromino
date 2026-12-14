@@ -68,6 +68,11 @@ class Settings(context: Context) {
     val hype: com.oiuy.tetromino.ai.AiLevel?
         get() = if (hypeOn) hypeLevel else null
 
+    /** What the rotation assist and hype mode aim for. Balanced (as before) until one is picked. */
+    var assistStyle: com.oiuy.tetromino.ai.AssistStyle
+        get() = com.oiuy.tetromino.ai.AssistStyle.fromName(prefs.getString("assist_style", null))
+        set(v) = prefs.edit().putString("assist_style", v.name).apply()
+
     /** Best score in Classic (true random) games, kept apart from the main high score. */
     var classicHighScore: Long
         get() = prefs.getLong("classic_high_score", 0L)
