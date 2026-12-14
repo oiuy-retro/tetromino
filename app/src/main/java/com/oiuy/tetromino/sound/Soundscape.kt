@@ -47,6 +47,7 @@ enum class Soundscape(val label: String, val description: String) {
     ZEN("Zen", "Go stones on a wooden board, raked gravel, moving water"),
     ARCADE("Arcade", "Wood blocks, mallets, drums and brass in the style of late-90s arcade cabinets"),
     CRYSTAL("Crystal", "Glass chimes and marimba that wander through one calm scale"),
+    HANDHELD("Handheld", "Tiny chip blips, glides and echoes in the style of a mid-2000s pocket console"),
     OFF("Off", "No sound"),
     ;
 
@@ -54,6 +55,7 @@ enum class Soundscape(val label: String, val description: String) {
         ZEN -> ZenVoices
         ARCADE -> ArcadeVoices
         CRYSTAL -> CrystalVoices
+        HANDHELD -> HandheldVoices
         OFF -> null
     }
 
