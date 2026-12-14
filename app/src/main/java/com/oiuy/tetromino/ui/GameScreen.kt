@@ -980,7 +980,7 @@ private fun DrawScope.drawRippleLift(game: Game, ripple: DropRipple, fieldOrigin
             val at = Offset(center.x - cell / 2f, center.y - cell / 2f)
             if (y < game.shownPackedRows) {
                 // Packed lines lift as a glow only, so the block under it never changes texture.
-                drawRect(surgeRainbowAt(x * 0.05f + y * 0.12f - (now * 0.45).toFloat()).copy(alpha = 0.35f * g), at, Size(cell, cell))
+                drawRect(lerp(surgeRainbowAt(x * 0.05f + y * 0.12f - (now * 0.45).toFloat()), Color.White, 0.3f).copy(alpha = 0.6f * g), at, Size(cell, cell))
             } else {
                 drawCell(at, cell, lerp(type.color(), Color.White, 0.35f * g).copy(alpha = 0.45f * g))
             }
@@ -989,20 +989,30 @@ private fun DrawScope.drawRippleLift(game: Game, ripple: DropRipple, fieldOrigin
 }
 
 /**
- * A line packed during a surge glows: the background's rainbow climbs up through the pile and
- * each block brightens and dims in turn. It is laid over the block as it is drawn, so the block
- * keeps its own style and texture (tinting the block itself made textured styles pick the wrong
- * texture, and flicker as the hard-drop ring passed).
+ * A line packed during a surge is covered in the background's rainbow, climbing up through the
+ * pile, so it can never pass for an ordinary row, even in the light, bright block styles: the
+ * cover is nearly opaque, each block brightens and dims in turn, a white sheen sweeps across the
+ * pile and every block keeps a darker rainbow rim so the cells still read. It is laid over the
+ * block as it is drawn, so the block underneath keeps its own style and texture (tinting the
+ * block itself made textured styles pick the wrong texture, and flicker as the hard-drop ring
+ * passed).
  */
 private fun DrawScope.drawPackedGlow(topLeft: Offset, cell: Float, x: Float, y: Float, t: Double) {
     val phase = (x * 0.05f + y * 0.12f - (t * 0.45).toFloat())
     val pulse = 0.5f + 0.5f * kotlin.math.sin(t * 4.0 - y * 0.8 - x * 0.3).toFloat()
+    val hue = surgeRainbowAt(phase)
+    drawRect(lerp(hue, Color.White, 0.28f * pulse).copy(alpha = 0.9f), topLeft, Size(cell, cell))
+    // A white sheen sweeping diagonally across the pile.
+    val sweep = (((x + y) * 0.09f - (t * 0.7).toFloat()) % 1f + 1f) % 1f
+    val sheen = (1f - kotlin.math.abs(sweep - 0.5f) * 8f).coerceIn(0f, 1f)
+    if (sheen > 0f) drawRect(Color.White.copy(alpha = 0.55f * sheen), topLeft, Size(cell, cell))
+    // A darker rim of the next colour round, so neighbouring blocks stay apart.
+    val rim = cell * 0.09f
     drawRect(
-        surgeRainbowAt(phase).copy(alpha = 0.42f + 0.2f * pulse),
-        topLeft, Size(cell, cell),
-        blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+        lerp(surgeRainbowAt(phase + 0.35f), Color.Black, 0.3f).copy(alpha = 0.95f),
+        Offset(topLeft.x + rim / 2f, topLeft.y + rim / 2f), Size(cell - rim, cell - rim),
+        style = androidx.compose.ui.graphics.drawscope.Stroke(rim),
     )
-    drawRect(Color.White.copy(alpha = 0.10f * pulse), topLeft, Size(cell, cell))
 }
 
 /** A bright edge along the top of the packed pile, shimmering through the rainbow. */
@@ -1012,9 +1022,9 @@ private fun DrawScope.drawPackedTop(rows: Int, cell: Float, t: Double) {
     val shift = ((t * 0.45) % 1.0).toFloat()
     drawLine(
         Brush.horizontalGradient(List(9) { surgeRainbowAt(it / 8f - shift) }),
-        Offset(0f, y), Offset(size.width, y), 4f,
+        Offset(0f, y), Offset(size.width, y), cell * 0.22f,
     )
-    drawLine(Color.White.copy(alpha = 0.8f), Offset(0f, y), Offset(size.width, y), 1.5f)
+    drawLine(Color.White.copy(alpha = 0.9f), Offset(0f, y), Offset(size.width, y), cell * 0.07f)
 }
 
 internal fun DrawScope.drawBoard(
