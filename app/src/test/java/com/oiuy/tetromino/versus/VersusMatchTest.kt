@@ -106,4 +106,17 @@ class VersusMatchTest {
         }
         assertTrue("level 10 won $wins of 3", wins >= 2)
     }
+
+    @Test fun levelTwentyBeatsLevelTenInABattle() {
+        var wins = 0
+        for (seed in 1L..3L) {
+            val m = VersusMatch(
+                VersusRules.BATTLE, AiLevel.LEVEL_20, seed = seed,
+                autoPlayer = AiPlayer(AiLevel.LEVEL_10, false, Random(seed)),
+            )
+            play(m, 900.0)
+            if (m.result == VersusResult.LOSS) wins++
+        }
+        assertTrue("level 20 won $wins of 3", wins >= 2)
+    }
 }

@@ -23,10 +23,10 @@ data class AiProfile(
     val ambition: Double = 0.0,
 ) {
     companion object {
-        /** The gentlest of the first set of levels; now the top of the ten levels players pick from. */
+        /** The gentlest of the first set of levels; now level 10 of the twenty. */
         val ROOKIE = AiProfile(0.85, 0.20, 0.22, 4)
 
-        // Stronger players the engine can be, kept for tests and possible harder levels later.
+        // The rest of the first set, now levels 13, 16, 18 and 19.
         val CASUAL = AiProfile(0.55, 0.13, 0.12, 3)
         val SKILLED = AiProfile(0.32, 0.085, 0.07, 3, usesHold = true, usesSoftDrop = true, ambition = 0.7)
         val EXPERT = AiProfile(0.18, 0.055, 0.02, 2, usesHold = true, usesSoftDrop = true, lookahead = true, ambition = 1.0)
@@ -35,8 +35,10 @@ data class AiProfile(
 }
 
 /**
- * The ten CPU levels a player picks from. Level 10 plays like the first version's easiest
- * level; every level below it thinks longer, presses more slowly and slips up more often.
+ * The twenty CPU levels a player picks from. Level 10 plays like the first version's easiest
+ * level. Levels 1 to 9 think longer, press more slowly and slip up more often than it; levels
+ * 11 to 20 step up through the stronger players (hold, tucks, T-spins, planning a piece ahead)
+ * to a level 20 that is quicker than the first version's Master.
  */
 enum class AiLevel(val label: String, val description: String, val profile: AiProfile) {
     LEVEL_1("Dozy", "Very slow, often puts pieces in odd places", AiProfile(3.2, 0.60, 0.55, 8)),
@@ -48,12 +50,30 @@ enum class AiLevel(val label: String, val description: String, val profile: AiPr
     LEVEL_7("Sharp", "Quicker, fewer slips", AiProfile(1.35, 0.27, 0.29, 5)),
     LEVEL_8("Quick", "Quick, still makes mistakes", AiProfile(1.15, 0.24, 0.26, 5)),
     LEVEL_9("Tough", "Quick and fairly steady", AiProfile(1.0, 0.22, 0.24, 4)),
-    LEVEL_10("Fierce", "The quickest, with the fewest slips", AiProfile.ROOKIE);
+    LEVEL_10("Fierce", "Quick, still slips up now and then", AiProfile.ROOKIE),
+    LEVEL_11("Bold", "Faster, fewer slips", AiProfile(0.72, 0.17, 0.18, 4)),
+    LEVEL_12("Bright", "Faster again, clears lines as they come", AiProfile(0.62, 0.145, 0.14, 3)),
+    LEVEL_13("Fast", "Steady and fast", AiProfile.CASUAL),
+    LEVEL_14("Clever", "Starts using hold and tucks pieces under overhangs",
+        AiProfile(0.45, 0.11, 0.10, 3, usesHold = true, usesSoftDrop = true, ambition = 0.3)),
+    LEVEL_15("Skilled", "Builds for four-line clears now and then",
+        AiProfile(0.38, 0.095, 0.08, 3, usesHold = true, usesSoftDrop = true, ambition = 0.6)),
+    LEVEL_16("Expert", "Builds for four-line clears", AiProfile.SKILLED),
+    LEVEL_17("Cunning", "Plans a piece ahead",
+        AiProfile(0.25, 0.07, 0.045, 2, usesHold = true, usesSoftDrop = true, lookahead = true, ambition = 0.9)),
+    LEVEL_18("Ace", "Very quick, takes T-spins it finds", AiProfile.EXPERT),
+    LEVEL_19("Master", "Very fast and never settles for a worse spot", AiProfile.MASTER),
+    LEVEL_20("Grandmaster", "The fastest there is",
+        AiProfile(0.035, 0.018, 0.0, 1, usesHold = true, usesSoftDrop = true, lookahead = true, ambition = 1.0));
 
     companion object {
-        /** Saved choice, or level 3. The first version's easiest level, Rookie, is level 10. */
+        /** Saved choice, or level 3. The first version's five levels map onto their place in the twenty. */
         fun fromName(name: String?): AiLevel = when (name) {
             "ROOKIE" -> LEVEL_10
+            "CASUAL" -> LEVEL_13
+            "SKILLED" -> LEVEL_16
+            "EXPERT" -> LEVEL_18
+            "MASTER" -> LEVEL_19
             else -> entries.firstOrNull { it.name == name } ?: LEVEL_3
         }
     }

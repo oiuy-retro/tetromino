@@ -108,20 +108,23 @@ class AiTest {
         assertTrue("rookie is gentle: $rookie pieces a minute", rookie in 20..60)
     }
 
-    @Test fun tenLevelsGetFasterUpToTheOldRookie() {
-        assertEquals(10, AiLevel.entries.size)
+    @Test fun twentyLevelsGetFasterWithTheOldRookieAtTen() {
+        assertEquals(20, AiLevel.entries.size)
         assertEquals(AiProfile.ROOKIE, AiLevel.LEVEL_10.profile)
         assertEquals(AiLevel.LEVEL_10, AiLevel.fromName("ROOKIE"))
         for ((a, b) in AiLevel.entries.zipWithNext()) {
             assertTrue("$b thinks faster than $a", b.profile.thinkSeconds < a.profile.thinkSeconds)
             assertTrue("$b presses faster than $a", b.profile.actionSeconds < a.profile.actionSeconds)
-            assertTrue("$b slips less than $a", b.profile.mistakeChance < a.profile.mistakeChance)
+            assertTrue("$b slips no more than $a", b.profile.mistakeChance <= a.profile.mistakeChance)
         }
         val one = survives(AiLevel.LEVEL_1.profile, 60.0, 5).piecesPlaced
         val five = survives(AiLevel.LEVEL_5.profile, 60.0, 5).piecesPlaced
         val ten = survives(AiLevel.LEVEL_10.profile, 60.0, 5).piecesPlaced
-        println("pieces a minute: level 1 $one, level 5 $five, level 10 $ten")
+        val fifteen = survives(AiLevel.LEVEL_15.profile, 60.0, 5).piecesPlaced
+        val twenty = survives(AiLevel.LEVEL_20.profile, 60.0, 5).piecesPlaced
+        println("pieces a minute: level 1 $one, 5 $five, 10 $ten, 15 $fifteen, 20 $twenty")
         assertTrue("level 1 $one < level 5 $five < level 10 $ten", one < five && five < ten)
+        assertTrue("level 10 $ten < level 15 $fifteen < level 20 $twenty", ten < fifteen && fifteen < twenty)
         assertTrue("level 1 is very gentle: $one pieces a minute", one in 5..16)
     }
 }
