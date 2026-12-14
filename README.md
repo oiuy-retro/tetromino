@@ -36,9 +36,9 @@ Text uses two bundled fonts under the SIL Open Font License 1.1: Bungee for titl
 
 ## Surge
 
-Options > Gameplay > Surge (off by default) adds a mechanic where cleared lines stack at the bottom into one big clear. Clearing lines fills a meter shown as a ring beside the Pause button; 12 lines fill it. Tap the ring once it is at least a quarter full to start a surge, which lasts 20 seconds at a full meter and less with less charge. While it runs:
+Options > Gameplay > Surge (off by default) adds a mechanic where cleared lines stack at the bottom into one big clear. Clearing lines fills a tall meter at the bottom left, in the gap beside the floor of the field; 12 lines fill it. It shows its percentage on top, a notch marks a quarter, it turns gold once a surge can start and ripples with the rainbow when full. Tap it once it is at least a quarter full to start a surge, which lasts 20 seconds at a full meter and less with less charge. While it runs:
 
-- Lines you complete do not clear. They sink to the very bottom of the well, under any lines already packed, and everything that sat below them rises to make room, so the stack above keeps its place. Packed lines are tinted gold, with a gold edge along the top of the pile.
+- Lines you complete do not clear. They sink to the very bottom of the well, under any lines already packed, and everything that sat below them rises to make room, so the stack above keeps its place. Packed lines glow with the background's rainbow, which climbs up through the pile, under a shimmering edge along its top. The meter drains in cyan and shows the seconds left.
 - Gravity is four times slower, and no points, combos, back-to-back or garbage are counted. In Versus, garbage sent to you waits until the surge ends.
 - The surge ends early if packing lifts the stack to 16 rows, so it cannot push you out of the top by itself.
 

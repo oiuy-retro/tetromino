@@ -313,14 +313,6 @@ internal fun GameScaffold(
                     Stat("LEVEL", game.level.toString(), Modifier.weight(1f), captionSp, titleSp)
                     Stat("LINES", game.lines.toString(), Modifier.weight(1f), captionSp, titleSp)
                 }
-                if (game.surgeEnabled && game.state != GameState.OVER && versus?.result == null) {
-                    SurgeButton(
-                        game = game,
-                        frame = frame,
-                        sizePx = typo.pauseButtonPx,
-                        modifier = Modifier.padding(start = 6.dp),
-                    )
-                }
                 if (game.state != GameState.OVER && versus?.result == null) {
                     PauseButton(
                         sizePx = typo.pauseButtonPx,
@@ -356,6 +348,9 @@ internal fun GameScaffold(
                     onHold = onHold,
                     isGrounded = isGrounded,
                 )
+                if (game.surgeEnabled && game.state != GameState.OVER && versus?.result == null) {
+                    SurgeGauge(game, frame, layout)
+                }
             }
         }
         // Line-clear blocks are drawn over the playfield and HUD so they can grow
@@ -477,53 +472,134 @@ internal val SurgeGold = Color(0xFFFFC94A)
 internal val SurgeGlow = Color(0xFF7FF3FF)
 
 /**
- * Surge button beside Pause: a ring that fills as lines are cleared. Tap it once it is at least a
- * quarter full to start a surge; while one runs the ring empties with the time left.
+ * Surge meter: a tall gauge in the gap left of the field, down by the floor, that fills from the
+ * bottom as lines are cleared, with its percentage on top. A notch marks the quarter a surge
+ * needs. It turns gold once a surge can start, ripples with the rainbow when full, and drains in
+ * cyan while a surge runs. Tap it (or the gap around it) to start a surge.
  */
 @Composable
-private fun SurgeButton(game: Game, frame: Long, sizePx: Float, modifier: Modifier = Modifier) {
+private fun SurgeGauge(game: Game, frame: Long, layout: GameLayout) {
     val density = LocalDensity.current
-    val size = with(density) { sizePx.toDp() }
+    val fontScale = density.fontScale.coerceAtLeast(0.5f)
+    val cell = layout.cell
+    val gutter = layout.field.x
+    val w = (gutter * 0.62f).coerceIn(cell * 0.42f, cell * 0.85f)
+    val h = cell * 7f
+    val x = ((gutter - w) / 2f).coerceAtLeast(2f)
+    val bottom = layout.field.bottom
+    val top = bottom - h
+    val labelH = cell * 1.05f
     val ready = game.canSurge
-    Canvas(
-        modifier
-            .requiredSize(size)
-            .semantics { contentDescription = if (ready) "Start surge" else "Surge meter"; role = Role.Button }
+    val running = game.isSurging
+    val meter = game.surgeMeter.toFloat()
+    val full = !running && meter >= 1f - 1e-6f
+    val label = when {
+        running -> "${kotlin.math.ceil(game.surgeTimeLeft).toInt()}s"
+        full -> "GO"
+        else -> "${(meter * 100f).toInt()}%"
+    }
+    val tint = when {
+        running -> SurgeGlow
+        ready -> SurgeGold
+        else -> Color(0xFF8A8A98)
+    }
+    // Whole gutter strip around the gauge is the tap target.
+    val hitX = 0f
+    val hitW = maxOf(gutter, x + w + 2f)
+    val hitTop = top - labelH * 1.2f
+    Box(
+        Modifier
+            .pxBounds(LayoutRect(hitX, hitTop, hitW, bottom - hitTop))
+            .semantics {
+                contentDescription = when {
+                    running -> "Surge running, $label left"
+                    ready -> "Start surge, meter $label"
+                    else -> "Surge meter $label"
+                }
+                role = Role.Button
+            }
             .clickable(enabled = ready) { game.activateSurge() },
+    )
+    val numPx = (w * 0.42f).coerceAtLeast(10f)
+    val capPx = (w * 0.27f).coerceAtLeast(8f)
+    Column(
+        Modifier.pxBounds(LayoutRect(x - w * 0.4f, top - labelH, w * 1.8f, labelH)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Bottom,
     ) {
-        frame
-        val r = this.size.minDimension / 2f
-        val c = Offset(this.size.width / 2f, this.size.height / 2f)
-        val running = game.isSurging
-        val full = game.surgeMeter >= 1.0 - 1e-9 && !running
-        // A full meter pulses gently so it is noticed without reading the HUD.
-        val pulse = if (full) (0.5f + 0.5f * kotlin.math.sin(frame / 9.0).toFloat()) else 0f
-        val tint = when {
-            running -> SurgeGlow
-            ready -> SurgeGold
-            else -> Color(0xFF9090A0)
-        }
-        drawCircle(lerp(Color(0xFF181822), tint, 0.18f * pulse), r, c)
-        drawCircle(Color(0xFF3A3A48), r - 1.5f, c, style = Stroke(3f))
-        val sweep = 360f * game.surgeMeter.toFloat()
-        drawArc(
-            tint, -90f, sweep, useCenter = false,
-            topLeft = Offset(c.x - r + 1.5f, c.y - r + 1.5f),
-            size = Size(2f * r - 3f, 2f * r - 3f),
-            style = Stroke(3.5f),
+        Text(
+            "SURGE", color = Color.Gray, maxLines = 1, softWrap = false,
+            fontSize = pxToUnscaledSp(capPx, density.density, fontScale),
+            style = tightTextStyle(pxToUnscaledSp(capPx, density.density, fontScale)),
         )
-        // Icon: three lines stacked on a floor.
-        val w = r * 0.95f
-        val h = r * 0.16f
-        val gap = r * 0.1f
-        val bottom = c.y + r * 0.42f
-        for (i in 0 until 3) {
-            val top = bottom - (i + 1) * h - i * gap
-            val a = if (ready || running) 1f else 0.45f
-            drawRect(tint.copy(alpha = a), Offset(c.x - w / 2f, top), Size(w, h))
+        Text(
+            label, color = tint, maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold,
+            fontSize = pxToUnscaledSp(numPx, density.density, fontScale),
+            style = tightTextStyle(pxToUnscaledSp(numPx, density.density, fontScale)),
+        )
+    }
+    Canvas(Modifier.pxBounds(LayoutRect(x, top, w, h))) {
+        frame
+        val t = surgeClock()
+        val r = CornerRadius(size.width * 0.3f, size.width * 0.3f)
+        val pad = 3f
+        drawRoundRect(Color(0xE0101018), cornerRadius = r)
+        val innerH = size.height - 2 * pad
+        val fillH = innerH * meter.coerceIn(0f, 1f)
+        val fillTop = pad + innerH - fillH
+        if (fillH > 0.5f) {
+            val brush = if (full) {
+                // Full: the background's rainbow climbs through the gauge.
+                val shift = ((t * 0.6) % 1.0).toFloat()
+                Brush.verticalGradient(
+                    List(9) { i -> surgeRainbowAt(i / 8f + shift) },
+                    startY = pad, endY = pad + innerH,
+                )
+            } else {
+                Brush.verticalGradient(listOf(tint.copy(alpha = 0.95f), lerp(tint, Color.White, 0.25f)), startY = fillTop, endY = pad + innerH)
+            }
+            drawRoundRect(
+                brush,
+                topLeft = Offset(pad, fillTop),
+                size = Size(size.width - 2 * pad, fillH),
+                cornerRadius = CornerRadius(r.x * 0.8f, r.y * 0.8f),
+            )
+            // A bright line on the surface of the fill.
+            drawLine(Color.White.copy(alpha = 0.7f), Offset(pad + 2f, fillTop), Offset(size.width - pad - 2f, fillTop), 2f)
         }
+        // Ticks at each quarter; the first, the least a surge needs, is longer and brighter.
+        for (q in 1..3) {
+            val y = pad + innerH * (1f - q / 4f)
+            val reach = if (q == 1) size.width * 0.42f else size.width * 0.22f
+            val c = if (q == 1) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.35f)
+            drawLine(c, Offset(0f, y), Offset(reach, y), if (q == 1) 2.5f else 1.5f)
+            drawLine(c, Offset(size.width - reach, y), Offset(size.width, y), if (q == 1) 2.5f else 1.5f)
+        }
+        // Outline: pulses when a full meter is waiting to be used.
+        val pulse = if (full) 0.5f + 0.5f * kotlin.math.sin(t * 6.0).toFloat() else 0f
+        val edge = when {
+            full -> lerp(SurgeGold, Color.White, pulse)
+            ready || running -> tint
+            else -> Color(0xFF4A4A58)
+        }
+        drawRoundRect(edge, cornerRadius = r, style = Stroke(if (full) 3f + 2f * pulse else 2.5f))
     }
 }
+
+/** Rainbow of the background's clear wave, as a loop: [phase] 0..1 goes once round it. */
+private val SurgeRainbow = listOf(
+    Color(0xFFFF2DF0), Color(0xFF8A3BFF), Color(0xFF2D7BFF), Color(0xFF00E5FF),
+    Color(0xFF2DFF7A), Color(0xFFFFF02D), Color(0xFFFF9A2D), Color(0xFFFF3B3B),
+)
+
+internal fun surgeRainbowAt(phase: Float): Color {
+    val p = ((phase % 1f) + 1f) % 1f * SurgeRainbow.size
+    val i = p.toInt() % SurgeRainbow.size
+    return lerp(SurgeRainbow[i], SurgeRainbow[(i + 1) % SurgeRainbow.size], p - p.toInt())
+}
+
+/** Seconds on a steady clock, for animations drawn without a game timer. */
+private fun surgeClock(): Double = System.nanoTime() / 1e9
 
 private fun surgeText(game: Game): String {
     val secs = kotlin.math.ceil(game.surgeTimeLeft).toInt()
@@ -891,6 +967,7 @@ private fun litColor(color: Color, glow: Float): Color =
  */
 private fun DrawScope.drawRippleLift(game: Game, ripple: DropRipple, fieldOrigin: Offset, cell: Float) {
     val shown = game.displayBoard()
+    val now = surgeClock()
     for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
         val type = shown[y][x] ?: continue
         val g = ripple.glow(x + 0.5, y + 0.5)
@@ -900,23 +977,44 @@ private fun DrawScope.drawRippleLift(game: Game, ripple: DropRipple, fieldOrigin
             fieldOrigin.y + (Game.VISIBLE_HEIGHT - y - 0.5f) * cell,
         )
         scale(1f + 0.5f * g, pivot = center) {
-            drawCell(
-                Offset(center.x - cell / 2f, center.y - cell / 2f),
-                cell,
-                lerp(type.color(), Color.White, 0.35f * g).copy(alpha = 0.45f * g),
-            )
+            val at = Offset(center.x - cell / 2f, center.y - cell / 2f)
+            if (y < game.shownPackedRows) {
+                // Packed lines lift as a glow only, so the block under it never changes texture.
+                drawRect(surgeRainbowAt(x * 0.05f + y * 0.12f - (now * 0.45).toFloat()).copy(alpha = 0.35f * g), at, Size(cell, cell))
+            } else {
+                drawCell(at, cell, lerp(type.color(), Color.White, 0.35f * g).copy(alpha = 0.45f * g))
+            }
         }
     }
 }
 
-/** A line packed during a surge: its own colour washed toward gold, so the pile reads as one. */
-private fun packedColor(color: Color): Color = lerp(color, SurgeGold, 0.5f)
+/**
+ * A line packed during a surge glows: the background's rainbow climbs up through the pile and
+ * each block brightens and dims in turn. It is laid over the block as it is drawn, so the block
+ * keeps its own style and texture (tinting the block itself made textured styles pick the wrong
+ * texture, and flicker as the hard-drop ring passed).
+ */
+private fun DrawScope.drawPackedGlow(topLeft: Offset, cell: Float, x: Float, y: Float, t: Double) {
+    val phase = (x * 0.05f + y * 0.12f - (t * 0.45).toFloat())
+    val pulse = 0.5f + 0.5f * kotlin.math.sin(t * 4.0 - y * 0.8 - x * 0.3).toFloat()
+    drawRect(
+        surgeRainbowAt(phase).copy(alpha = 0.42f + 0.2f * pulse),
+        topLeft, Size(cell, cell),
+        blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+    )
+    drawRect(Color.White.copy(alpha = 0.10f * pulse), topLeft, Size(cell, cell))
+}
 
-/** A gold edge along the top of the packed pile. */
-private fun DrawScope.drawPackedTop(rows: Int, cell: Float) {
+/** A bright edge along the top of the packed pile, shimmering through the rainbow. */
+private fun DrawScope.drawPackedTop(rows: Int, cell: Float, t: Double) {
     if (rows <= 0 || rows >= Game.VISIBLE_HEIGHT) return
     val y = (Game.VISIBLE_HEIGHT - rows) * cell
-    drawLine(SurgeGold, Offset(0f, y), Offset(size.width, y), 3f)
+    val shift = ((t * 0.45) % 1.0).toFloat()
+    drawLine(
+        Brush.horizontalGradient(List(9) { surgeRainbowAt(it / 8f - shift) }),
+        Offset(0f, y), Offset(size.width, y), 4f,
+    )
+    drawLine(Color.White.copy(alpha = 0.8f), Offset(0f, y), Offset(size.width, y), 1.5f)
 }
 
 internal fun DrawScope.drawBoard(
@@ -967,9 +1065,15 @@ internal fun DrawScope.drawBoard(
     val effect = game.lineClearEffect
     if (sliding) {
         val shown = game.displayBoard()
+        val now = surgeClock()
+        val packed = game.shownPackedRows
         for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
-            shown[y][x]?.let { drawCell(pos(x, y), cell, it.color()) }
+            shown[y][x]?.let {
+                drawCell(pos(x, y), cell, it.color())
+                if (y < packed) drawPackedGlow(pos(x, y), cell, x.toFloat(), y.toFloat(), now)
+            }
         }
+        drawPackedTop(packed, cell, now)
         drawHardDropTrail(hard!!, cell, ::pos)
         for (c in hard.startCells) {
             val y = hard.visualY(c.y)
@@ -980,15 +1084,16 @@ internal fun DrawScope.drawBoard(
         return
     }
     if (effect != null) {
+        val now = surgeClock()
         // Clipped: lines packed in a surge rise into place from under the floor.
         clipRect(0f, 0f, size.width, size.height) {
             for (block in effect.settling) {
                 val y = effect.visualY(block)
                 if (y < Game.VISIBLE_HEIGHT && y + 1f > 0f) {
                     val g = ripple?.glow(block.x + 0.5, y + 0.5) ?: 0f
-                    val color = block.type.color()
-                    val packed = block.startY - block.drop < game.packedRows
-                    drawCell(pos(block.x.toFloat(), y.toFloat()), cell, litColor(if (packed) packedColor(color) else color, g))
+                    val at = pos(block.x.toFloat(), y.toFloat())
+                    drawCell(at, cell, litColor(block.type.color(), g))
+                    if (block.startY - block.drop < game.packedRows) drawPackedGlow(at, cell, block.x.toFloat(), y.toFloat(), now)
                 }
             }
         }
@@ -996,14 +1101,15 @@ internal fun DrawScope.drawBoard(
         return
     }
     val shown = game.displayBoard()
+    val now = surgeClock()
     for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
         shown[y][x]?.let {
             val g = ripple?.glow(x + 0.5, y + 0.5) ?: 0f
-            val color = if (y < game.packedRows) packedColor(it.color()) else it.color()
-            drawCell(pos(x, y), cell, litColor(color, g))
+            drawCell(pos(x, y), cell, litColor(it.color(), g))
+            if (y < game.packedRows) drawPackedGlow(pos(x, y), cell, x.toFloat(), y.toFloat(), now)
         }
     }
-    drawPackedTop(game.packedRows, cell)
+    drawPackedTop(game.packedRows, cell, now)
     if (hard != null) drawHardDropTrail(hard, cell, ::pos)
     val cur = game.current ?: return
     if (game.state != GameState.OVER) {

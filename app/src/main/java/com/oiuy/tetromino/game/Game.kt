@@ -245,6 +245,13 @@ class Game(
     fun displayBoard(): Array<Array<PieceType?>> =
         lineClearEffect?.frozenBoard ?: hardDropBoard ?: board
 
+    /** Packed surge lines at the bottom of [displayBoard] (during a hard-drop slide, as before the lock). */
+    val shownPackedRows: Int
+        get() = if (hardDropBoard != null && slidePackedRows >= 0) slidePackedRows else packedRows
+
+    /** [packedRows] when the piece now sliding locked, or -1. */
+    private var slidePackedRows = -1
+
     /**
      * Presentation only: how far (0 to 1 of a row) the active piece is drawn below its logical
      * row while the first-slide grace runs. Instead of sitting still on its row for the extra
@@ -610,6 +617,7 @@ class Game(
 
     private fun onHardDropSlideFinished() {
         hardDropBoard = null
+        slidePackedRows = -1
         hardDropEffect?.let { h ->
             events.push(GameEvent.HardDropLanded(h.rows, h.startCells.map { Cell(it.x, it.y - h.rows) }))
         }
@@ -679,6 +687,7 @@ class Game(
         val cur = current ?: return
         val tSpin = detectTSpin()
         val snapshot = if (slide != null) Array(HEIGHT) { y -> board[y].copyOf() } else null
+        slidePackedRows = if (slide != null) packedRows else -1
         for (c in cur.cells()) board[c.y][c.x] = cur.type
         // A hard drop reports its own landing (HardDropLanded) when the slide ends.
         if (!fromHardDrop) events.push(GameEvent.Locked)
