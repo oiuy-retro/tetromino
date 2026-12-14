@@ -30,7 +30,7 @@ This is a fan project. It is not affiliated with, endorsed by, or associated wit
 
 ## Home screen and menus
 
-The home screen shows the level 20 Grandmaster CPU playing a game of its own behind the menu, dimmed so the menu stays readable; a new game starts when it tops out. The menu has one Play group (Marathon, Classic, Versus CPU) and Options. Options is a list of five sections, each on its own page with the current settings shown under its name: Controls (tap rotation and the gesture guide), Gameplay (starting level and Surge), Assists (one-hand rotation assist, hype mode and the assistance style), Look (block style) and Sound. Every setting keeps its saved value.
+The home screen shows the level 20 Grandmaster CPU playing a game of its own behind the menu, dimmed so the menu stays readable. It builds its stack about two thirds of the way up the field and keeps clearing from up there, so there is always plenty moving; a new game starts when it tops out. The menu has one Play group (Marathon, Classic, Versus CPU) and Options. Options is a list of five sections, each on its own page with the current settings shown under its name: Controls (tap rotation and the gesture guide), Gameplay (starting level and Surge), Assists (one-hand rotation assist, hype mode and the assistance style), Look (block style) and Sound. Every setting keeps its saved value.
 
 Text uses two bundled fonts under the SIL Open Font License 1.1: Bungee for titles and clear popups, and Chakra Petch for everything else. Their licences are in `app/src/main/assets/licenses`.
 
@@ -40,9 +40,9 @@ Options > Gameplay > Surge (off by default) adds a mechanic where cleared lines 
 
 - Lines you complete do not clear. They sink to the very bottom of the well, under any lines already packed, and everything that sat below them rises to make room, so the stack above keeps its place. Packed lines glow with the background's rainbow, which climbs up through the pile, under a shimmering edge along its top. The meter drains in cyan and shows the seconds left.
 - Gravity is four times slower, and no points, combos, back-to-back or garbage are counted. In Versus, garbage sent to you waits until the surge ends.
-- The surge ends early if packing lifts the stack to 16 rows, so it cannot push you out of the top by itself.
+- If the stack reaches 18 rows, or a piece would push out of the top, the surge ends at once and the pile clears right there as one surge clear, so the stack drops back down instead of the game ending. With nothing packed yet, topping out still ends the game.
 
-When time runs out, the next piece that locks clears the whole pile as one surge clear: 50 points times the number of lines squared, times the level (so 10 lines are worth 5,000 at level 1), counted as one combo step, and four lines or more count as a difficult clear for back-to-back. In a battle a pile of four or more sends one garbage row per line, up to 20. Surge works in Marathon, Classic and Versus CPU, where both sides have it and the CPU starts its own surges: when its meter is full, or early when a lot of garbage is waiting. Surge is an original mechanic for this game.
+When time runs out, the next piece that locks clears the whole pile as one surge clear: 50 points times the number of lines squared, times the level (so 10 lines are worth 5,000 at level 1), counted as one combo step, and four lines or more count as a difficult clear for back-to-back. In a battle a pile of four or more sends one garbage row per line, up to 20. Surge works in Marathon, Classic and Versus CPU, where both sides have it and the CPU starts its own surges: when its meter is full, in a panic when its stack is 14 rows high or more (counting garbage on its way), or early when a lot of garbage is waiting. Surge is an original mechanic for this game.
 
 ## Sound
 

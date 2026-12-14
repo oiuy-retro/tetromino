@@ -24,11 +24,14 @@ class AiBrain(
     private val random: Random = Random.Default,
     /** What to aim for; the CPU opponent plays [AssistStyle.BALANCED]. */
     style: AssistStyle = AssistStyle.BALANCED,
+    /** For show: the stack height to build up to and play from (see [AiEvaluator]); 0 = normal. */
+    stackGoal: Int = 0,
 ) {
     constructor(level: AiLevel, scoreAttack: Boolean, random: Random = Random.Default) :
         this(level.profile, scoreAttack, random)
 
-    private val eval = AiEvaluator(level.ambition, scoreAttack, style)
+    private val eval = AiEvaluator(level.ambition, scoreAttack, style, stackGoal)
+    private val panicHeight = PANIC_HEIGHT + if (stackGoal > 0) (stackGoal - 8).coerceAtLeast(0) else 0
 
     /** Choose the plan for [game]'s current piece, or null if there is no piece. */
     fun plan(game: Game): AiPlan? {
@@ -102,16 +105,26 @@ class AiBrain(
     }
 
     /**
-     * Whether to start a surge now: on a full meter, or early when garbage is piling up (a surge
-     * holds it off and its big clear cancels it). Never with less than the game's minimum charge.
+     * Whether to start a surge now: on a full meter; in a panic when the stack (with garbage on
+     * its way) is close to the top, since a surge slows the fall and clears its pile instead of
+     * losing; or early when garbage is piling up (a surge holds it off and its big clear cancels
+     * it). Never with less than the game's minimum charge.
      */
     fun wantsSurge(game: Game): Boolean {
         if (!game.canSurge) return false
         if (game.surgeCharge >= 1.0 - 1e-9) return true
+        if (inDanger(game)) return true
         return game.garbageEnabled && game.incomingGarbage >= 6 && game.surgeCharge >= 0.5
     }
 
+    /** The stack, with any garbage on its way, is [PANIC_HEIGHT] rows or more. */
+    fun inDanger(game: Game): Boolean =
+        AiBoard.of(game.board).heights().max() + game.incomingGarbage >= panicHeight
+
     companion object {
+        /** Stack height (rows) at which the CPU starts a surge in a panic, if it can. */
+        const val PANIC_HEIGHT = 14
+
         /** Where [type] would appear after a hold, as the game places a fresh piece. */
         fun spawnOf(type: PieceType): ActivePiece {
             val x = if (type == PieceType.O) 4 else 3
@@ -130,11 +143,13 @@ class AiPlayer(
     val level: AiProfile,
     scoreAttack: Boolean,
     private val random: Random = Random.Default,
+    /** For show (the home screen): the stack height to build up to; 0 plays normally. */
+    stackGoal: Int = 0,
 ) {
     constructor(level: AiLevel, scoreAttack: Boolean, random: Random = Random.Default) :
         this(level.profile, scoreAttack, random)
 
-    val brain = AiBrain(level, scoreAttack, random)
+    val brain = AiBrain(level, scoreAttack, random, stackGoal = stackGoal)
     private var plan: AiPlan? = null
     private var pieceKey: Long = -1
     private var timer = 0.0

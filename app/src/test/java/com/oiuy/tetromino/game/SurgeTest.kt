@@ -100,6 +100,65 @@ class SurgeTest {
         assertTrue("no full rows left", (0 until Game.HEIGHT).none { y -> g.board[y].all { it != null } })
     }
 
+    /** Pack four lines with a vertical I into a well at column 0. */
+    private fun Game.packFour() {
+        for (y in 0 until 4) fillRow(y, 0)
+        debugSetCurrent(verticalI(0))
+        hardDrop()
+        settle()
+    }
+
+    @Test fun reachingTheTopEndsTheSurgeAndClearsThePileAtOnce() {
+        val g = surgeGame()
+        g.clearBoard()
+        g.debugSetSurgeCharge(1.0)
+        g.activateSurge()
+        g.packFour()
+        assertEquals(4, g.packedRows)
+        // A tall stack with a gap in every row, up to row 15 (16 rows).
+        for (y in 4 until 16) g.fillRow(y, 9)
+        assertTrue(g.isSurging)
+        // An O on top lifts it to 18 rows: the top. The pile clears on this lock, not later.
+        g.debugSetCurrent(ActivePiece(PieceType.O, Rotation.SPAWN, 0, 19))
+        g.hardDrop()
+        g.settle()
+        assertEquals(GameState.PLAYING, g.state)
+        assertFalse(g.surgeActive)
+        assertEquals(0, g.packedRows)
+        assertEquals(4, g.lines)
+        assertTrue(g.lastClear!!.surge)
+        assertEquals(4, g.lastClear!!.lines)
+        // Everything above the pile dropped four rows.
+        assertNull(g.board[11][9])
+        assertNotNull(g.board[11][0])
+        assertTrue((14 until Game.HEIGHT).all { y -> g.board[y].all { it == null } })
+    }
+
+    @Test fun topOutDuringASurgeWithNothingPackedStillLoses() {
+        val g = surgeGame()
+        g.clearBoard()
+        g.debugSetSurgeCharge(1.0)
+        g.activateSurge()
+        for (y in 0 until 21) g.fillRow(y, 9)
+        g.debugSetCurrent(ActivePiece(PieceType.O, Rotation.SPAWN, 3, 23))
+        g.hardDrop()
+        g.settle()
+        assertEquals(GameState.OVER, g.state)
+    }
+
+    @Test fun aHighStackWithNothingToClearKeepsTheSurgeGoing() {
+        val g = surgeGame()
+        g.clearBoard()
+        g.debugSetSurgeCharge(1.0)
+        g.activateSurge()
+        for (y in 0 until 17) g.fillRow(y, 9)
+        g.debugSetCurrent(ActivePiece(PieceType.O, Rotation.SPAWN, 0, 20))
+        g.hardDrop()
+        g.settle()
+        assertEquals(GameState.PLAYING, g.state)
+        assertTrue("nothing packed, nothing to clear: the surge goes on", g.isSurging)
+    }
+
     @Test fun garbageWaitsDuringASurge() {
         val g = surgeGame(battle = true)
         g.clearBoard()

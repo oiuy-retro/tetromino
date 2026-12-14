@@ -37,6 +37,53 @@ class AiSurgeTest {
         assertEquals(1, out.board.rows[0])
     }
 
+    @Test fun reachingTheTopInTheSimClearsThePile() {
+        val rows = IntArray(AiBoard.H)
+        rows[0] = AiBoard.FULL
+        rows[1] = AiBoard.FULL
+        for (y in 2 until 16) rows[y] = AiBoard.FULL xor (1 shl 9)
+        val b = AiBoard(rows, floor = 2, surging = true)
+        // An O on columns 0-1 lands on row 16, lifting the stack to 18 rows.
+        val out = AiSim.lock(b, Placement(com.oiuy.tetromino.game.PieceType.O, 0, -1, 17, false, com.oiuy.tetromino.game.TSpin.NONE))
+        assertTrue(out.release)
+        assertFalse(out.lockOut)
+        assertEquals(2, out.lines)
+        assertEquals(0, out.board.floor)
+        assertFalse(out.board.surging)
+    }
+
+    @Test fun cpuSurgesInAPanicWhenNearTheTop() {
+        val brain = AiBrain(AiLevel.LEVEL_10.profile, scoreAttack = false, Random(1))
+        val g = Game(1, Random(2), surgeEnabled = true)
+        g.debugSetSurgeCharge(0.5)
+        for (y in 0 until 8) for (x in 0 until 9) g.board[y][x] = com.oiuy.tetromino.game.PieceType.Z
+        assertFalse("a low stack and half a meter: wait", brain.wantsSurge(g))
+        for (y in 8 until AiBrain.PANIC_HEIGHT) for (x in 0 until 9) g.board[y][x] = com.oiuy.tetromino.game.PieceType.Z
+        assertTrue("close to the top: surge now", brain.wantsSurge(g))
+        g.debugSetSurgeCharge(0.1)
+        assertFalse("not enough charge to surge", brain.wantsSurge(g))
+    }
+
+    @Test fun homeScreenCpuKeepsItsStackHighAndKeepsPlaying() {
+        val g = Game(1, Random(7), surgeEnabled = false)
+        val ai = AiPlayer(AiLevel.LEVEL_20.profile, scoreAttack = true, random = Random(8), stackGoal = 13)
+        var t = 0.0
+        var sum = 0.0
+        var n = 0
+        while (t < 150.0 && g.state == GameState.PLAYING) {
+            ai.update(g, 1 / 60.0)
+            g.tick(1 / 60.0)
+            g.events.drain { }
+            t += 1 / 60.0
+            if (t > 30.0) {
+                sum += AiBoard.of(g.board).heights().max(); n++
+            }
+        }
+        assertTrue("survives at least two minutes (${"%.0f".format(t)}s)", t >= 120.0)
+        assertTrue("stack averages most of the way up (${sum / n})", sum / n >= 9.0)
+        assertTrue("still clearing lines (${g.lines})", g.lines >= 40)
+    }
+
     @Test fun cpuPlaysABattleWithSurge() {
         val m = com.oiuy.tetromino.versus.VersusMatch(
             com.oiuy.tetromino.versus.VersusRules.BATTLE, AiLevel.LEVEL_15, seed = 4, surge = true,

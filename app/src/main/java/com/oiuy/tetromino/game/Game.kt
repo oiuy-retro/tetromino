@@ -69,8 +69,11 @@ class Game(
         const val SURGE_MIN_CHARGE = 0.25
         /** Gravity is this many times slower while a surge runs. */
         const val SURGE_GRAVITY_SLOWDOWN = 4.0
-        /** A surge ends early once packing lifts the stack this high (rows from the floor). */
-        const val SURGE_SAFE_HEIGHT = 16
+        /**
+         * A surge ends at once when a lock leaves the stack this high (rows from the floor): the
+         * packed pile clears there and then, with any new full rows, so the stack drops back down.
+         */
+        const val SURGE_SAFE_HEIGHT = 18
 
         /** Points (before the level multiplier) for a surge that clears [lines] packed lines at once. */
         fun surgePoints(lines: Int): Int = 50 * lines * lines
@@ -303,6 +306,11 @@ class Game(
     private fun spawn(type: PieceType) {
         val p = spawnPosition(type)
         if (!fits(p)) {
+            // Out of room while a surge has lines packed: the pile clears and play goes on.
+            if (surgeActive && packedRows > 0) {
+                rescueSurge(type)
+                return
+            }
             current = p
             endGame("block out")
             return
@@ -695,51 +703,33 @@ class Game(
         current = null
         graceGlideStart = null
         softDropping = false
-        // Lock out: the whole piece locked above the visible playfield.
-        if (cur.cells().all { it.y >= VISIBLE_HEIGHT }) {
+        // Lock out: the whole piece locked above the visible playfield. During a surge with lines
+        // packed, the pile clears instead and play goes on.
+        val lockedOut = cur.cells().all { it.y >= VISIBLE_HEIGHT }
+        if (lockedOut && !(surgeActive && packedRows > 0)) {
             endGame("lock out")
             return
         }
         val fullRows = (0 until HEIGHT).filter { y -> board[y].all { it != null } }
         if (surgeActive) {
-            if (surgeTimeLeft > 0.0) {
-                lockDuringSurge(fullRows.filter { it >= packedRows }, slide, snapshot)
+            // Reaching the top ends the surge at once: the pile clears now, not on a later lock.
+            // (Packing moves rows without lowering anything, so the height is known already.)
+            val newFull = fullRows.filter { it >= packedRows }
+            val topped = lockedOut ||
+                (stackHeight() >= SURGE_SAFE_HEIGHT && (packedRows > 0 || newFull.isNotEmpty()))
+            if (surgeTimeLeft > 0.0 && !topped) {
+                lockDuringSurge(newFull, slide, snapshot)
                 return
             }
-            // The surge has run out: this lock clears the packed pile with any new full rows.
+            // The surge has run out or hit the top: this lock clears the packed pile with any
+            // new full rows.
             surgeActive = false
+            surgeTimeLeft = 0.0
         }
         val surgeRelease = packedRows > 0
         packedRows = 0
-        val cleared = fullRows.size
-        if (cleared > 0) {
-            val full = fullRows.toSet()
-            val falling = fullRows.flatMap { y ->
-                (0 until WIDTH).map { x -> FallingBlock(x, y, board[y][x]!!) }
-            }
-            val frozen = Array(HEIGHT) { y ->
-                Array(WIDTH) { x -> if (y in full) null else board[y][x] }
-            }
-            collapseFullRows(full)
-            applyScore(cleared, if (surgeRelease) TSpin.NONE else tSpin, surgeRelease)
-            if (surgeEnabled && !surgeRelease) {
-                surgeCharge = (surgeCharge + cleared.toDouble() / SURGE_LINES_TO_FILL).coerceAtMost(1.0)
-            }
-            lastClear?.let { sendGarbage(Attack.rowsSent(it)) }
-            canHold = true
-            pendingSpawn = bag.next()
-            val timing = if (surgeRelease) LineClearTiming.surgeDuration(cleared) else null
-            val effect = LineClearTiming.create(falling, frozen, cleared, timing).copy(
-                result = lastClear,
-                centerRow = fullRows.average() + 0.5,
-            )
-            if (slide != null) {
-                hardDropEffect = slide
-                hardDropBoard = snapshot
-                pendingLineClear = effect
-            } else {
-                startLineClear(effect)
-            }
+        if (fullRows.isNotEmpty()) {
+            clearRows(fullRows, if (surgeRelease) TSpin.NONE else tSpin, surgeRelease, slide, snapshot)
         } else {
             applyScore(0, tSpin)
             if (tSpin != TSpin.NONE) {
@@ -757,6 +747,65 @@ class Game(
                 spawn(bag.next())
             }
         }
+    }
+
+    /** Rows from the floor up to the highest filled cell. */
+    private fun stackHeight(): Int =
+        ((HEIGHT - 1 downTo 0).firstOrNull { y -> board[y].any { it != null } } ?: -1) + 1
+
+    /**
+     * Clear [fullRows] (a normal clear, or with [surgeRelease] the packed pile as one surge
+     * clear), score it, send garbage, and line up [next] (or the next from the bag, drawn once
+     * the rows are gone) to spawn after the clear.
+     */
+    private fun clearRows(
+        fullRows: List<Int>,
+        tSpin: TSpin,
+        surgeRelease: Boolean,
+        slide: HardDropEffect?,
+        snapshot: Array<Array<PieceType?>>?,
+        next: PieceType? = null,
+    ) {
+        val cleared = fullRows.size
+        val full = fullRows.toSet()
+        val falling = fullRows.flatMap { y ->
+            (0 until WIDTH).map { x -> FallingBlock(x, y, board[y][x]!!) }
+        }
+        val frozen = Array(HEIGHT) { y ->
+            Array(WIDTH) { x -> if (y in full) null else board[y][x] }
+        }
+        collapseFullRows(full)
+        applyScore(cleared, tSpin, surgeRelease)
+        if (surgeEnabled && !surgeRelease) {
+            surgeCharge = (surgeCharge + cleared.toDouble() / SURGE_LINES_TO_FILL).coerceAtMost(1.0)
+        }
+        lastClear?.let { sendGarbage(Attack.rowsSent(it)) }
+        canHold = true
+        pendingSpawn = next ?: bag.next()
+        val timing = if (surgeRelease) LineClearTiming.surgeDuration(cleared) else null
+        val effect = LineClearTiming.create(falling, frozen, cleared, timing).copy(
+            result = lastClear,
+            centerRow = fullRows.average() + 0.5,
+        )
+        if (slide != null) {
+            hardDropEffect = slide
+            hardDropBoard = snapshot
+            pendingLineClear = effect
+        } else {
+            startLineClear(effect)
+        }
+    }
+
+    /**
+     * The next piece [next] has no room to appear while a surge has lines packed: rather than
+     * ending the game, the surge ends and its pile clears at once, then [next] spawns after it.
+     */
+    private fun rescueSurge(next: PieceType) {
+        surgeActive = false
+        surgeTimeLeft = 0.0
+        val fullRows = (0 until HEIGHT).filter { y -> board[y].all { it != null } }
+        packedRows = 0
+        clearRows(fullRows, TSpin.NONE, true, null, null, next)
     }
 
     /**
@@ -798,10 +847,6 @@ class Game(
         for (i in 0 until n) board[i] = packed[i]
         for ((j, row) in rest.withIndex()) board[n + j] = row
         packedRows += n
-        // The pile lifts the whole stack, so a surge ends early once the stack nears the top;
-        // the next lock then clears the pile.
-        val top = (HEIGHT - 1 downTo 0).firstOrNull { y -> board[y].any { it != null } } ?: -1
-        if (top + 1 >= SURGE_SAFE_HEIGHT) surgeTimeLeft = 0.0
         pendingSpawn = bag.next()
         val effect = LineClearTiming.create(falling, frozen, n).copy(
             settling = settling,

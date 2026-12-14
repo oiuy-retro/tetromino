@@ -29,16 +29,21 @@ import kotlin.random.Random
 /** How long the finished demo game stays on screen before a new one starts. */
 private const val DEMO_RESTART_SECONDS = 2.5
 
+/** The demo CPU builds its stack up to about this many rows (of 20) and plays from up there. */
+internal const val DEMO_STACK_GOAL = 13
+
 /**
  * Behind the home screen: the level 20 Grandmaster CPU playing a game of its own, dimmed under
- * the menu, with the far background reacting to its clears. Surge and the block style follow
+ * the menu, keeping its stack most of the way up the field so there is always plenty to see, with the far background reacting to its clears. Surge and the block style follow
  * Options. When the game ends a new one starts.
  */
 @Composable
 fun HomeDemo(fixedTileStyle: TileStyle?, surge: Boolean, modifier: Modifier = Modifier) {
     var demoId by remember { mutableIntStateOf(0) }
     val game = remember(demoId) { Game(startLevel = 1, random = Random.Default, surgeEnabled = surge) }
-    val cpu = remember(demoId) { AiPlayer(AiLevel.LEVEL_20.profile, scoreAttack = true) }
+    val cpu = remember(demoId) {
+        AiPlayer(AiLevel.LEVEL_20.profile, scoreAttack = true, stackGoal = DEMO_STACK_GOAL)
+    }
     val styles = remember(demoId) { TileStyleOrder.forNewGame(fixedTileStyle) }
     val scene = remember { BackgroundScene() }
     var frame by remember { mutableLongStateOf(0L) }
