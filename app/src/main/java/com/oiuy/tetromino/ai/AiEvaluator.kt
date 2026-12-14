@@ -68,7 +68,7 @@ class AiEvaluator(
     /** Tetris style always builds the well when calm; combo style never does. */
     private val ambition: Double = when (style) {
         AssistStyle.TETRIS -> maxOf(ambition, 1.0)
-        AssistStyle.COMBO -> 0.0
+        AssistStyle.COMBO, AssistStyle.FULL_CLEAR -> 0.0
         else -> ambition
     }
 
@@ -179,6 +179,12 @@ class AiEvaluator(
                 for (y in 0 until maxH) if (Integer.bitCount(board.rows[y]) == AiBoard.W - 1) ready++
                 v += calm * 0.9 * minOf(ready, 8)
             }
+            // An empty board needs a low, flat stack with no gaps under it.
+            AssistStyle.FULL_CLEAR -> {
+                if (maxH in 1..4 && holes == 0) v += 6.0 - 0.5 * bump
+                if (maxH > 4) v -= 3.0 * (maxH - 4)
+                v -= 6.0 * holes
+            }
             else -> {}
         }
         // Never leave the spawn area blocked.
@@ -217,6 +223,7 @@ class AiEvaluator(
             AssistStyle.TSPIN -> if (out.tSpin != TSpin.NONE) r += 4.0 + 4.0 * out.lines
             AssistStyle.TETRIS -> if (out.lines == 4) r += 8.0
             AssistStyle.COMBO -> r += 2.0 * (1 + next.combo.coerceAtMost(8))
+            AssistStyle.FULL_CLEAR -> if (out.perfectClear) r += 30.0
             else -> {}
         }
         return r to next

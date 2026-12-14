@@ -54,6 +54,25 @@ class AssistStyleTest {
         assertTrue(combo.board(ready) > AiEvaluator(0.0, false).board(ready))
     }
 
+    @Test fun fullClearStyleWantsAnEmptyBoardAndALowFlatStack() {
+        val balanced = AiEvaluator(0.0, true)
+        val full = AiEvaluator(0.0, true, AssistStyle.FULL_CLEAR)
+        val pc = LockOutcome(empty, 2, TSpin.NONE, true, false)
+        assertTrue(full.clear(pc, ChainState(), 2, 0).first > balanced.clear(pc, ChainState(), 2, 0).first + 20.0)
+        // Two flat rows with a gap at the right end: a good start for a full clear.
+        val low = AiBoard(IntArray(AiBoard.H) { y -> if (y < 2) 0b0011111111 else 0 })
+        // The same blocks stacked six high: no full clear from here.
+        val tall = AiBoard(IntArray(AiBoard.H) { y -> if (y < 6) 0b0000000111 else 0 })
+        assertTrue(full.board(low) - full.board(tall) > balanced.board(low) - balanced.board(tall))
+    }
+
+    @Test fun fullClearHypeDealsThePieceThatEmptiesTheBoard() {
+        val dealer = HypeDealer(Bag(Random(8)), AiLevel.LEVEL_20, random = Random(1), style = AssistStyle.FULL_CLEAR)
+        // One row missing its left four blocks: only a flat I empties the board.
+        val rows = IntArray(AiBoard.H) { y -> if (y == 0) AiBoard.FULL and 0b1111.inv() else 0 }
+        assertEquals(PieceType.I, dealer.bestOfAll(AiBoard(rows)))
+    }
+
     @Test fun balancedIsTheDefaultAndUnchanged() {
         val a = AiEvaluator(0.7, false)
         val b = AiEvaluator(0.7, false, AssistStyle.BALANCED)

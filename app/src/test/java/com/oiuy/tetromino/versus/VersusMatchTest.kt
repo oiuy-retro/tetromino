@@ -94,6 +94,33 @@ class VersusMatchTest {
         assertTrue(m.showResult)
     }
 
+    @Test fun aTapJustAfterTheEndDoesNotSkipTheAnimations() {
+        val m = play(VersusMatch(VersusRules.BATTLE, AiLevel.LEVEL_10, seed = 4, cpuProfile = AiProfile.EXPERT), 600.0)
+        // A play tap landing as the match is decided changes nothing.
+        m.skipToResult()
+        assertFalse(m.showResult)
+        assertTrue(m.player.isGameOverAnimating || m.cpu.isGameOverAnimating)
+        // The result waits until both animations have played out and the boards have been seen.
+        var t = 0.0
+        while (!m.showResult && t < 10.0) {
+            m.tick(1 / 60.0); t += 1 / 60.0
+            if (m.showResult) {
+                assertFalse(m.player.isGameOverAnimating)
+                assertFalse(m.cpu.isGameOverAnimating)
+            }
+        }
+        assertTrue(m.showResult)
+        assertTrue(t >= VersusMatch.RESULT_DELAY)
+    }
+
+    @Test fun aLaterTapStillSkipsTheEnding() {
+        val m = play(VersusMatch(VersusRules.BATTLE, AiLevel.LEVEL_10, seed = 4, cpuProfile = AiProfile.EXPERT), 600.0)
+        repeat((VersusMatch.SKIP_LOCKOUT * 60).toInt() + 2) { m.tick(1 / 60.0) }
+        assertTrue(m.canSkipEnding)
+        m.skipToResult()
+        assertTrue(m.showResult)
+    }
+
     @Test fun scoreAttackEndsBothBoards() {
         val m = VersusMatch(
             VersusRules.SCORE_ATTACK, AiLevel.LEVEL_10, seed = 3, cpuProfile = AiProfile.SKILLED,

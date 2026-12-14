@@ -88,17 +88,33 @@ class VersusMatch(
     val showResult: Boolean
         get() {
             if (result == null) return false
-            val collapsing = (player.isGameOverAnimating || cpu.isGameOverAnimating) && sinceResult < MAX_RESULT_WAIT
-            return !collapsing && sinceResult >= RESULT_DELAY
+            if (skipped) return true
+            if (sinceResult >= MAX_RESULT_WAIT) return true
+            // Both animations play out, then the boards stay on screen a moment before the result.
+            val remaining = maxOf(remainingAnimation(player), remainingAnimation(cpu))
+            return sinceResult >= RESULT_DELAY && remaining <= -END_HOLD
         }
+
+    /** Seconds until [game]'s end animation finishes (negative once it has). */
+    private fun remainingAnimation(game: Game): Double {
+        val e = game.gameOverEffect ?: return -END_HOLD
+        return e.duration - e.elapsed
+    }
+
+    private var skipped = false
+
+    /** True once a tap may skip the ending: not at first, since the finger is often still busy playing. */
+    val canSkipEnding: Boolean get() = result != null && sinceResult >= SKIP_LOCKOUT
 
     fun pause() = player.pause()
     fun resume() = player.resume()
 
+    /** Jump to the result screen. Ignored just after the match is decided, see [canSkipEnding]. */
     fun skipToResult() {
+        if (!canSkipEnding) return
         player.skipGameOverAnimation()
         cpu.skipGameOverAnimation()
-        sinceResult = maxOf(sinceResult, RESULT_DELAY)
+        skipped = true
     }
 
     fun tick(seconds: Double) {
@@ -166,9 +182,13 @@ class VersusMatch(
     companion object {
         const val COUNTDOWN_SECONDS = 3.0
         const val SCORE_ATTACK_SECONDS = 120.0
-        /** Pause after the match is decided before the result screen, so the end can be seen. */
-        const val RESULT_DELAY = 0.9
-        /** Longest wait for a game-over collapse before the result screen shows anyway. */
-        const val MAX_RESULT_WAIT = 4.0
+        /** Shortest time after the match is decided before the result screen, so the end can be seen. */
+        const val RESULT_DELAY = 1.5
+        /** How long the finished boards stay on screen after both end animations. */
+        const val END_HOLD = 0.6
+        /** Taps are ignored this long after the match is decided, so play taps don't skip the ending. */
+        const val SKIP_LOCKOUT = 1.2
+        /** Longest wait for the end animations before the result screen shows anyway. */
+        const val MAX_RESULT_WAIT = 5.0
     }
 }
