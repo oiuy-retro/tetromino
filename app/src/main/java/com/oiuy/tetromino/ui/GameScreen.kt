@@ -97,6 +97,8 @@ fun GameScreen(
     trueRandom: Boolean = false,
     /** What the rotation assist and hype mode aim for. */
     assistStyle: AssistStyle = AssistStyle.BALANCED,
+    /** Surge: a button starts a spell where cleared lines pack at the bottom into one big clear. */
+    surge: Boolean = false,
 ) {
     var gameId by remember { mutableIntStateOf(0) }
     val game = remember(gameId) {
@@ -106,6 +108,7 @@ fun GameScreen(
             startLevel = startLevel,
             spawnRotation = assist?.let { a -> { g: Game -> a.rotationFor(g) } },
             pieceSource = hype?.let { HypeDealer(base, it, style = assistStyle) } ?: base,
+            surgeEnabled = surge,
         )
     }
     var frame by remember { mutableLongStateOf(0L) }
@@ -229,6 +232,7 @@ fun GameScreen(
         hype = settings.hype,
         trueRandom = classic,
         assistStyle = settings.assistStyle,
+        surge = settings.surgeOn,
     )
 }
 
@@ -309,6 +313,14 @@ internal fun GameScaffold(
                     Stat("LEVEL", game.level.toString(), Modifier.weight(1f), captionSp, titleSp)
                     Stat("LINES", game.lines.toString(), Modifier.weight(1f), captionSp, titleSp)
                 }
+                if (game.surgeEnabled && game.state != GameState.OVER && versus?.result == null) {
+                    SurgeButton(
+                        game = game,
+                        frame = frame,
+                        sizePx = typo.pauseButtonPx,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
                 if (game.state != GameState.OVER && versus?.result == null) {
                     PauseButton(
                         sizePx = typo.pauseButtonPx,
@@ -318,8 +330,8 @@ internal fun GameScaffold(
                 }
             }
             Text(
-                clearText(game.lastClear),
-                color = Color(0xFFFFD54F),
+                if (game.isSurging) surgeText(game) else clearText(game.lastClear),
+                color = if (game.isSurging) SurgeGlow else Color(0xFFFFD54F),
                 fontSize = clearSp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -394,7 +406,7 @@ internal fun GameScaffold(
         }
         when (game.state) {
             GameState.PAUSED -> Overlay {
-                Text("Paused", fontSize = titleSp, color = Color.White, fontWeight = FontWeight.Bold)
+                Text("Paused", fontSize = titleSp, color = Color.White, style = displayStyle())
                 Spacer(Modifier.height(24.dp))
                 Button(onClick = onResume) { Text("Resume") }
                 Spacer(Modifier.height(12.dp))
@@ -459,11 +471,72 @@ private fun PauseButton(sizePx: Float, onClick: () -> Unit, modifier: Modifier =
     }
 }
 
+/** Gold of the surge meter and of lines packed during a surge. */
+internal val SurgeGold = Color(0xFFFFC94A)
+/** Cyan of a surge while it runs. */
+internal val SurgeGlow = Color(0xFF7FF3FF)
+
+/**
+ * Surge button beside Pause: a ring that fills as lines are cleared. Tap it once it is at least a
+ * quarter full to start a surge; while one runs the ring empties with the time left.
+ */
+@Composable
+private fun SurgeButton(game: Game, frame: Long, sizePx: Float, modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
+    val size = with(density) { sizePx.toDp() }
+    val ready = game.canSurge
+    Canvas(
+        modifier
+            .requiredSize(size)
+            .semantics { contentDescription = if (ready) "Start surge" else "Surge meter"; role = Role.Button }
+            .clickable(enabled = ready) { game.activateSurge() },
+    ) {
+        frame
+        val r = this.size.minDimension / 2f
+        val c = Offset(this.size.width / 2f, this.size.height / 2f)
+        val running = game.isSurging
+        val full = game.surgeMeter >= 1.0 - 1e-9 && !running
+        // A full meter pulses gently so it is noticed without reading the HUD.
+        val pulse = if (full) (0.5f + 0.5f * kotlin.math.sin(frame / 9.0).toFloat()) else 0f
+        val tint = when {
+            running -> SurgeGlow
+            ready -> SurgeGold
+            else -> Color(0xFF9090A0)
+        }
+        drawCircle(lerp(Color(0xFF181822), tint, 0.18f * pulse), r, c)
+        drawCircle(Color(0xFF3A3A48), r - 1.5f, c, style = Stroke(3f))
+        val sweep = 360f * game.surgeMeter.toFloat()
+        drawArc(
+            tint, -90f, sweep, useCenter = false,
+            topLeft = Offset(c.x - r + 1.5f, c.y - r + 1.5f),
+            size = Size(2f * r - 3f, 2f * r - 3f),
+            style = Stroke(3.5f),
+        )
+        // Icon: three lines stacked on a floor.
+        val w = r * 0.95f
+        val h = r * 0.16f
+        val gap = r * 0.1f
+        val bottom = c.y + r * 0.42f
+        for (i in 0 until 3) {
+            val top = bottom - (i + 1) * h - i * gap
+            val a = if (ready || running) 1f else 0.45f
+            drawRect(tint.copy(alpha = a), Offset(c.x - w / 2f, top), Size(w, h))
+        }
+    }
+}
+
+private fun surgeText(game: Game): String {
+    val secs = kotlin.math.ceil(game.surgeTimeLeft).toInt()
+    val n = game.packedRows
+    return "SURGE  $n ${if (n == 1) "LINE" else "LINES"}  ${secs}s"
+}
+
 /** Convert a target pixel size to sp that will render at that size even when font scale is not 1. */
 private fun pxToUnscaledSp(px: Float, density: Float, fontScale: Float): TextUnit =
     TextUnit(px / density / fontScale, TextUnitType.Sp)
 
 private fun tightTextStyle(size: TextUnit) = TextStyle(
+    fontFamily = BodyFont,
     fontSize = size,
     lineHeight = size,
     platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -604,7 +677,11 @@ private fun clearText(c: ClearResult?): String {
         TSpin.MINI -> "MINI T-SPIN"
         TSpin.NONE -> ""
     }
-    val lines = arrayOf("", "SINGLE", "DOUBLE", "TRIPLE", "TETRIS")[c.lines]
+    val lines = when {
+        c.surge -> "${c.lines}-LINE SURGE"
+        c.lines <= 4 -> arrayOf("", "SINGLE", "DOUBLE", "TRIPLE", "TETRIS")[c.lines]
+        else -> "${c.lines} LINES"
+    }
     parts += listOf(name, lines).filter { it.isNotEmpty() }.joinToString(" ")
     if (c.combo > 0) parts += "COMBO ${c.combo}"
     if (c.perfectClear) parts += "PERFECT CLEAR"
@@ -645,7 +722,7 @@ private fun GameOverLayer(
     frame
     if (showMenu) {
         Overlay {
-            Text("Game Over", fontSize = titleSp, color = Color.White, fontWeight = FontWeight.Bold)
+            Text("Game Over", fontSize = titleSp, color = Color.White, style = displayStyle())
             Text("(${game.gameOverReason})", color = Color.Gray)
             Spacer(Modifier.height(12.dp))
             Text("Score ${game.score}", color = Color.White, fontSize = clearSp)
@@ -674,7 +751,7 @@ private fun GameOverLayer(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text("Game Over", fontSize = titleSp, color = Color.White.copy(alpha = fade), fontWeight = FontWeight.Bold)
+                Text("Game Over", fontSize = titleSp, color = Color.White.copy(alpha = fade), style = displayStyle())
                 Text("(${game.gameOverReason})", color = Color.Gray.copy(alpha = fade))
             }
         }
@@ -738,7 +815,8 @@ private fun ScorePopupLayer(popups: ScorePopups, frame: Long, centerX: Float, ce
                     },
             ) {
                 if (p.title.isNotEmpty()) {
-                    PopupText(p.title, titleColor, sp(cell * 0.82f), FontWeight.ExtraBold, shadow)
+                    // The display face runs wide, so its titles sit a little smaller.
+                    PopupText(p.title, titleColor, sp(cell * 0.72f), FontWeight.Normal, shadow, display = true)
                 }
                 for (extra in p.extras) {
                     if (p.combo > 0 && extra.endsWith("COMBO")) {
@@ -770,16 +848,17 @@ private fun popupHeatColor(heat: Float): Color {
 }
 
 @Composable
-private fun PopupText(text: String, color: Color, size: TextUnit, weight: FontWeight, shadow: Shadow) {
+private fun PopupText(text: String, color: Color, size: TextUnit, weight: FontWeight, shadow: Shadow, display: Boolean = false) {
+    val base = tightTextStyle(size).copy(shadow = shadow)
     Text(
         text,
         color = color,
         fontSize = size,
-        fontWeight = weight,
+        fontWeight = if (display) FontWeight.Normal else weight,
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Visible,
-        style = tightTextStyle(size).copy(shadow = shadow),
+        style = if (display) displayStyle(base) else base,
     )
 }
 
@@ -791,6 +870,12 @@ private var tileStyle = TileStyle.MODERN
 
 /** Level for this frame, for styles whose palette changes with the level. */
 private var tileLevel = 1
+
+/** Set the style and level the next frame's blocks are drawn in (for boards drawn outside a game screen). */
+internal fun setFrameTileStyle(style: TileStyle, level: Int) {
+    tileStyle = style
+    tileLevel = level
+}
 
 private fun DrawScope.drawCell(topLeft: Offset, cell: Float, color: Color, ghost: Boolean = false) {
     drawTile(tileStyle, topLeft, cell, color, ghost, tileLevel)
@@ -822,6 +907,16 @@ private fun DrawScope.drawRippleLift(game: Game, ripple: DropRipple, fieldOrigin
             )
         }
     }
+}
+
+/** A line packed during a surge: its own colour washed toward gold, so the pile reads as one. */
+private fun packedColor(color: Color): Color = lerp(color, SurgeGold, 0.5f)
+
+/** A gold edge along the top of the packed pile. */
+private fun DrawScope.drawPackedTop(rows: Int, cell: Float) {
+    if (rows <= 0 || rows >= Game.VISIBLE_HEIGHT) return
+    val y = (Game.VISIBLE_HEIGHT - rows) * cell
+    drawLine(SurgeGold, Offset(0f, y), Offset(size.width, y), 3f)
 }
 
 internal fun DrawScope.drawBoard(
@@ -885,11 +980,16 @@ internal fun DrawScope.drawBoard(
         return
     }
     if (effect != null) {
-        for (block in effect.settling) {
-            val y = effect.visualY(block)
-            if (y < Game.VISIBLE_HEIGHT && y + 1f > 0f) {
-                val g = ripple?.glow(block.x + 0.5, y + 0.5) ?: 0f
-                drawCell(pos(block.x.toFloat(), y.toFloat()), cell, litColor(block.type.color(), g))
+        // Clipped: lines packed in a surge rise into place from under the floor.
+        clipRect(0f, 0f, size.width, size.height) {
+            for (block in effect.settling) {
+                val y = effect.visualY(block)
+                if (y < Game.VISIBLE_HEIGHT && y + 1f > 0f) {
+                    val g = ripple?.glow(block.x + 0.5, y + 0.5) ?: 0f
+                    val color = block.type.color()
+                    val packed = block.startY - block.drop < game.packedRows
+                    drawCell(pos(block.x.toFloat(), y.toFloat()), cell, litColor(if (packed) packedColor(color) else color, g))
+                }
             }
         }
         if (hard != null) drawHardDropTrail(hard, cell, ::pos)
@@ -899,9 +999,11 @@ internal fun DrawScope.drawBoard(
     for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
         shown[y][x]?.let {
             val g = ripple?.glow(x + 0.5, y + 0.5) ?: 0f
-            drawCell(pos(x, y), cell, litColor(it.color(), g))
+            val color = if (y < game.packedRows) packedColor(it.color()) else it.color()
+            drawCell(pos(x, y), cell, litColor(color, g))
         }
     }
+    drawPackedTop(game.packedRows, cell)
     if (hard != null) drawHardDropTrail(hard, cell, ::pos)
     val cur = game.current ?: return
     if (game.state != GameState.OVER) {
