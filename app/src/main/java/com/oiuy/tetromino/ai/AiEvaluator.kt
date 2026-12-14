@@ -14,6 +14,10 @@ class LockOutcome(
     val perfectClear: Boolean,
     /** The piece locked entirely above the visible field: an instant loss. */
     val lockOut: Boolean,
+    /** Surge: the [lines] full rows were packed at the bottom rather than cleared. */
+    val packed: Boolean = false,
+    /** Surge over: this lock cleared the packed pile with any new lines, as one surge clear. */
+    val release: Boolean = false,
 )
 
 object AiSim {
@@ -26,6 +30,7 @@ object AiSim {
             b.rows[y] = b.rows[y] or (1 shl x)
             if (y < Game.VISIBLE_HEIGHT) allHigh = false
         }
+        if (board.surging) return pack(b, p.tSpin, allHigh)
         var write = 0
         var lines = 0
         for (y in 0 until AiBoard.H) {
@@ -34,7 +39,23 @@ object AiSim {
         }
         while (write < AiBoard.H) b.rows[write++] = 0
         val perfect = lines > 0 && b.rows.all { it == 0 }
-        return LockOutcome(b, lines, p.tSpin, perfect, allHigh)
+        val release = board.floor > 0
+        return LockOutcome(AiBoard(b.rows), lines, if (release) TSpin.NONE else p.tSpin, perfect, allHigh, release = release)
+    }
+
+    /** As [Game] does during a surge: new full rows move under the packed pile; nothing clears. */
+    private fun pack(b: AiBoard, tSpin: TSpin, allHigh: Boolean): LockOutcome {
+        var n = 0
+        for (y in b.floor until AiBoard.H) if (b.rows[y] == AiBoard.FULL) n++
+        if (n == 0) return LockOutcome(b, 0, tSpin, false, allHigh, packed = true)
+        val out = IntArray(AiBoard.H)
+        for (i in 0 until n) out[i] = AiBoard.FULL
+        var write = n
+        for (y in 0 until AiBoard.H) {
+            if (y >= b.floor && b.rows[y] == AiBoard.FULL) continue
+            out[write++] = b.rows[y]
+        }
+        return LockOutcome(AiBoard(out, b.floor + n, true), n, tSpin, false, allHigh, packed = true)
     }
 }
 
@@ -91,7 +112,8 @@ class AiEvaluator(
         // Danger: high stacks, more so with garbage on its way.
         val effMax = maxH + incoming
         val calm = (1.0 - ((effMax - 6).coerceAtLeast(0)) / 8.0).coerceIn(0.0, 1.0)
-        val build = ambition * calm
+        // While a surge runs, any line is worth taking, so no well is kept for four-line clears.
+        val build = if (board.surging) 0.0 else ambition * calm
         // An ambitious player keeps the right-hand column open for four-line clears.
         val well = if (build > 0.0) WELL else -1
         val wellMask = if (well >= 0) 1 shl well else 0
@@ -195,6 +217,8 @@ class AiEvaluator(
     /** Reward for the clear made by a lock, under the rules being played. */
     fun clear(out: LockOutcome, chain: ChainState, stackHeight: Int, incoming: Int): Pair<Double, ChainState> {
         if (out.lockOut) return -10_000.0 to chain
+        if (out.packed) return surgeClear(out, stackHeight) to chain
+        if (out.release) return surgeRelease(out, chain)
         val (next, b2b) = chain.after(out.lines, out.tSpin)
         if (out.lines == 0) {
             // A T-spin with no lines still scores points.
@@ -227,6 +251,27 @@ class AiEvaluator(
             else -> {}
         }
         return r to next
+    }
+
+    /** The pile clearing as a surge ends: scored and sent as [Game] does for a surge. */
+    private fun surgeRelease(out: LockOutcome, chain: ChainState): Pair<Double, ChainState> {
+        val difficult = out.lines >= 4
+        val next = ChainState(difficult, chain.combo + 1)
+        val result = ClearResult(out.lines, TSpin.NONE, difficult && chain.backToBack, next.combo, out.perfectClear, 0, surge = true)
+        val r = if (scoreAttack) Game.surgePoints(out.lines) / 100.0 else 4.0 * Attack.rowsSent(result)
+        return r to next
+    }
+
+    /**
+     * Surge running: each packed line adds to one big clear at the end, worth more the bigger the
+     * pile already is (points grow with the square of the pile), and chains are not touched.
+     */
+    private fun surgeClear(out: LockOutcome, stackHeight: Int): Double {
+        if (out.lines == 0) return 0.0
+        val before = out.board.floor - out.lines
+        // Packing lowers nothing, so the higher the stack, the less a packed line is worth.
+        val room = (1.0 - (stackHeight - 8) / 8.0).coerceIn(0.0, 1.0)
+        return out.lines * (1.0 + 0.25 * before) * room
     }
 
     /**

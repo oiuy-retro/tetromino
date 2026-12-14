@@ -53,6 +53,8 @@ class VersusMatch(
     hype: AiLevel? = null,
     /** What the player's rotation assist and hype mode aim for; the CPU itself is unchanged. */
     assistStyle: AssistStyle = AssistStyle.BALANCED,
+    /** Surge (Options > Gameplay) for both sides; the CPU starts its own surges. */
+    surge: Boolean = false,
 ) {
     private val battle = rules == VersusRules.BATTLE
     private val rotationAssist = assist?.let { RotationAssist(it, rules == VersusRules.SCORE_ATTACK, style = assistStyle) }
@@ -60,8 +62,9 @@ class VersusMatch(
         startLevel, Random(seed), battle, Random(seed xor 0x5A5A5A5AL),
         spawnRotation = rotationAssist?.let { a -> { g: Game -> a.rotationFor(g) } },
         pieceSource = hype?.let { HypeDealer(Bag(Random(seed)), it, rules == VersusRules.SCORE_ATTACK, Random(seed + 11), assistStyle) },
+        surgeEnabled = surge,
     )
-    val cpu = Game(startLevel, Random(seed), battle, Random(seed xor 0x3C3C3C3CL))
+    val cpu = Game(startLevel, Random(seed), battle, Random(seed xor 0x3C3C3C3CL), surgeEnabled = surge)
     private val ai = AiPlayer(cpuProfile, rules == VersusRules.SCORE_ATTACK, Random(seed + 7))
 
     /** Seconds of "3, 2, 1" left before play starts. */
