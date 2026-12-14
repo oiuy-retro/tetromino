@@ -66,8 +66,25 @@ data class GameOverEffect(
     val duration: Double,
     val accel: Double,
     var elapsed: Double = 0.0,
+    /**
+     * Null for the game-over collapse (sections fall out of the bottom). For the versus victory
+     * animation it is the board row the plan was mirrored about: sections hold mirrored cells,
+     * so the same planning sends them out of the top, top row first. Use [boardY] and
+     * [displayY] to turn a section cell back into the real board.
+     */
+    val mirror: Int? = null,
 ) {
     val finished: Boolean get() = elapsed >= duration - 1e-12
+
+    /** True for the victory animation, where the blocks leave through the top. */
+    val upward: Boolean get() = mirror != null
+
+    /** The real board row of a section cell. */
+    fun boardY(cell: Cell): Int = mirror?.let { it - cell.y } ?: cell.y
+
+    /** Real visual row of the bottom of [cell] while [drop] moves (y-up, y = 0 is the bottom row). */
+    fun displayY(cell: Cell, drop: GameOverDrop): Double =
+        mirror?.let { it - visualY(cell, drop) } ?: visualY(cell, drop)
 
     fun hasStarted(drop: GameOverDrop): Boolean = elapsed >= drop.startTime - 1e-12
 
@@ -329,6 +346,32 @@ object GameOverCollapse {
         board: Array<Array<PieceType?>>,
         extra: List<Pair<Cell, PieceType>> = emptyList(),
     ): GameOverEffect = plan(sections(board, extra))
+
+    /**
+     * Versus victory: the ceiling opens and the stack leaves out of the top, top row first, the
+     * mirror image of the game-over collapse. Built by mirroring the board about the top visible
+     * row, planning the usual collapse on that, and drawing it mirrored back (see
+     * [GameOverEffect.displayY]).
+     */
+    fun createVictory(
+        board: Array<Array<PieceType?>>,
+        extra: List<Pair<Cell, PieceType>> = emptyList(),
+    ): GameOverEffect {
+        val m = VICTORY_MIRROR
+        val mirrored = sections(board, extra).map { s ->
+            GameOverSection(
+                id = s.id,
+                type = s.type,
+                cells = s.cells.map { Cell(it.x, m - it.y) }.sortedWith(compareBy({ it.x }, { it.y })),
+                cellTypes = s.cellTypes.mapKeys { (c, _) -> Cell(c.x, m - c.y) },
+                mergedCount = s.mergedCount,
+            )
+        }
+        return plan(mirrored).copy(mirror = m)
+    }
+
+    /** Victory mirrors the board about the top visible row, so that row becomes the "bottom". */
+    const val VICTORY_MIRROR = Game.VISIBLE_HEIGHT - 1
 
     fun plan(sections: List<GameOverSection>): GameOverEffect {
         val sequence = dropSequence(sections)

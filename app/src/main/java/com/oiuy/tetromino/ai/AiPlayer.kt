@@ -22,11 +22,13 @@ class AiBrain(
     val level: AiProfile,
     scoreAttack: Boolean,
     private val random: Random = Random.Default,
+    /** What to aim for; the CPU opponent plays [AssistStyle.BALANCED]. */
+    style: AssistStyle = AssistStyle.BALANCED,
 ) {
     constructor(level: AiLevel, scoreAttack: Boolean, random: Random = Random.Default) :
         this(level.profile, scoreAttack, random)
 
-    private val eval = AiEvaluator(level.ambition, scoreAttack)
+    private val eval = AiEvaluator(level.ambition, scoreAttack, style)
 
     /** Choose the plan for [game]'s current piece, or null if there is no piece. */
     fun plan(game: Game): AiPlan? {
