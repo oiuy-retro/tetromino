@@ -70,9 +70,11 @@ fun VersusScreen(
     tapRotatesClockwise: Boolean,
     onExit: () -> Unit,
     sounds: GameSounds? = null,
+    /** One-hand rotation assist level, or null when it is off. */
+    rotationAssist: AiLevel? = null,
 ) {
     var matchId by remember { mutableIntStateOf(0) }
-    val match = remember(matchId) { VersusMatch(rules, aiLevel, startLevel) }
+    val match = remember(matchId) { VersusMatch(rules, aiLevel, startLevel, assist = rotationAssist) }
     val game = match.player
     var frame by remember { mutableLongStateOf(0L) }
     var frameClock by remember { mutableIntStateOf(0) }

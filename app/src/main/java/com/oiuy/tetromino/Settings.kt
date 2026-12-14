@@ -36,6 +36,22 @@ class Settings(context: Context) {
         get() = com.oiuy.tetromino.ai.AiLevel.fromName(prefs.getString("ai_level", null))
         set(v) = prefs.edit().putString("ai_level", v.name).apply()
 
+    /** One-hand rotation assist: the CPU picks each new piece's orientation. Off by default. */
+    var rotationAssistOn: Boolean
+        get() = prefs.getBoolean("assist_on", false)
+        set(v) = prefs.edit().putBoolean("assist_on", v).apply()
+
+    /** How strong the rotation assist is, as a CPU level; the strongest level until one is picked. */
+    var rotationAssistLevel: com.oiuy.tetromino.ai.AiLevel
+        get() = prefs.getString("assist_level", null)
+            ?.let { name -> com.oiuy.tetromino.ai.AiLevel.entries.firstOrNull { it.name == name } }
+            ?: com.oiuy.tetromino.ai.AiLevel.entries.last()
+        set(v) = prefs.edit().putString("assist_level", v.name).apply()
+
+    /** The assist level to play with, or null when the assist is off. */
+    val rotationAssist: com.oiuy.tetromino.ai.AiLevel?
+        get() = if (rotationAssistOn) rotationAssistLevel else null
+
     /** Chosen sound set; [Soundscape.OFF] for no sound. */
     var soundscape: Soundscape
         get() = Soundscape.fromName(prefs.getString("soundscape", null))
