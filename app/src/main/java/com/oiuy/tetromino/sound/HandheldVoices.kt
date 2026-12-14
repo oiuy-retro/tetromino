@@ -17,12 +17,15 @@ import kotlin.math.sin
  * - drops are pitch glides (falling for soft drop, a rising buzzy sweep for a hard drop);
  * - clears, T-spins and combos are quick original blip runs with a lower harmony and echoes;
  * - level-up is a swelling low rumble and game over a low, gritty crumble.
- * The output stage adds a light 9-bit grain and rolls everything off above about 6.5 kHz.
+ * The output stage adds a light 10-bit grain and rolls everything off above about 6.5 kHz.
  *
  * Every sound and phrase is original; nothing is sampled or copied from any game.
  */
 internal object HandheldVoices : Voices {
     private const val SR = Synth.SR.toDouble()
+
+    /** Level of the sample hiss relative to the sound (see [finishHandheld]). */
+    private const val GRIT = 0.08
 
     /** One tick of the 60 Hz sequencer that times the runs. */
     private const val TICK = 1.0 / 60.0
@@ -117,7 +120,7 @@ internal object HandheldVoices : Voices {
         val f = { t: Double -> if (t < 0.0375) 140.0 else climb(t - 0.04) }
         // After the thud, alternate between the line and a note about a third above it every 10 ms.
         val trill = { t: Double -> f(t) * (if (t > 0.0375 && ((t / 0.01).toInt() and 1) == 1) 1.25 else 1.0) }
-        val buzz = Synth.tone(len, trill) { ph -> pulse(ph, 8) }
+        val buzz = Synth.tone(len, trill) { ph -> pulse(ph, 5) }
         val hiss = Synth.svf(Synth.noise(len, rng), Synth.FilterMode.BAND, 1.2) { t -> f(t) * 1.5 }
         val x = mixOf(buzz to 1.0, hiss to 0.35)
         Synth.shape(x) { t ->
@@ -195,7 +198,7 @@ internal object HandheldVoices : Voices {
         Synth.fadeOut(buzz, 0.03)
         // The rumble's fundamental is below what phone speakers play; keep only its upper harmonics.
         val trimmed = Synth.highpass(Synth.highpass(buzz, 140.0), 140.0)
-        return finishHandheld(trimmed, weight = 0.85, grit = 0.03)
+        return finishHandheld(trimmed, weight = 0.85, grit = 0.02)
     }
 
     /** Game over: a low, gritty crumble of random low tones and noise that sinks away. */
@@ -267,24 +270,30 @@ internal object HandheldVoices : Voices {
     }
 
     /**
-     * Output stage: a light 9-bit grain like the low-resolution sound chip, a low-rate roll-off
-     * (nothing above about 6.5 kHz), and the game's shared finish.
+     * Output stage: a light low-rate hiss that rides on the sound, a 10-bit grain like the
+     * low-resolution sound chip (dithered, so quiet tails stay smooth instead of buzzing), a
+     * low-rate roll-off (nothing above about 6.5 kHz), and the game's shared finish.
+     *
+     * [grit] is the hiss's level relative to the sound, about -22 dB at the default. It was once
+     * about -8 dB, which sounded crunchy and over-compressed: keep the grain a texture, not a layer.
      */
-    private fun finishHandheld(x: FloatArray, weight: Double, grit: Double = 0.3): FloatArray {
+    private fun finishHandheld(x: FloatArray, weight: Double, grit: Double = GRIT): FloatArray {
         val p0 = Synth.peak(x).coerceAtLeast(1e-9f)
-        // Sample noise that rides on the sound: a soft hiss that is there only while it plays.
         val rng = Rng(x.size.toLong() * 31 + 7)
         val hiss = Synth.lowpass(Synth.noise(x.size / SR, rng), 5000.0, 0.5)
         var follow = 0.0
         val k = 1.0 - exp(-1.0 / (0.003 * SR))
         val noisy = FloatArray(x.size) { i ->
             follow += (kotlin.math.abs(x[i] / p0) - follow) * k
-            (x[i] / p0 + grit * 4.0 * follow * hiss[i]).toFloat()
+            (x[i] / p0 + grit * follow * hiss[i]).toFloat()
         }
         val dark = Synth.lowpass(Synth.lowpass(noisy, 6800.0, 0.6), 7200.0, 0.6)
         val p = Synth.peak(dark).coerceAtLeast(1e-9f)
-        val steps = 255.0
-        val grainy = FloatArray(dark.size) { ((dark[it] / p * steps).roundToInt() / steps).toFloat() }
+        val steps = 511.0
+        val grainy = FloatArray(dark.size) {
+            val dither = (rng.unit() - rng.unit()) // triangular, +-1 step
+            ((dark[it] / p * steps + dither).roundToInt() / steps).toFloat()
+        }
         return Synth.finish(Synth.lowpass(grainy, 6500.0, 0.6), weight)
     }
 

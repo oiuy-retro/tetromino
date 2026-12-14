@@ -27,6 +27,30 @@ class HandheldVoicesTest {
         assertTrue("rotate has ${"%.3f".format(share)} of its energy above 4 kHz", share < 0.08)
     }
 
+    /** Windowed power of [x] at [hz] (a single-bin DFT). */
+    private fun powerAt(x: FloatArray, hz: Double): Double {
+        var re = 0.0
+        var im = 0.0
+        for (i in x.indices) {
+            val w = 0.5 - 0.5 * kotlin.math.cos(2 * Math.PI * i / (x.size - 1))
+            val a = 2 * Math.PI * hz * i / Synth.SR
+            re += x[i] * w * kotlin.math.cos(a)
+            im -= x[i] * w * kotlin.math.sin(a)
+        }
+        return re * re + im * im
+    }
+
+    @Test fun grainStaysATexture() {
+        // Hold is one steady note (about 1.09 kHz and its harmonics), so everything else is noise.
+        // The sample hiss once sat only about 14 dB under the sound, which sounded crunchy: between
+        // the harmonics the spectrum was about -41 dB; now it must be below -60 dB.
+        val x = HandheldVoices.render(SoundId.HOLD, 0)
+        val note = powerAt(x, 1090.0)
+        val between = listOf(1600.0, 2700.0, 3900.0, 4700.0, 6100.0)
+        val worst = between.maxOf { 10 * kotlin.math.log10(powerAt(x, it) / note) }
+        assertTrue("noise between harmonics reaches $worst dB", worst < -60.0)
+    }
+
     @Test fun clearsGrowWithSize() {
         val lengths = listOf(SoundId.CLEAR_1, SoundId.CLEAR_2, SoundId.CLEAR_3, SoundId.CLEAR_4)
             .map { HandheldVoices.render(it, 0).size }
