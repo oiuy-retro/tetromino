@@ -72,9 +72,11 @@ fun VersusScreen(
     sounds: GameSounds? = null,
     /** One-hand rotation assist level, or null when it is off. */
     rotationAssist: AiLevel? = null,
+    /** Hype mode level for the player's side, or null when it is off. */
+    hype: AiLevel? = null,
 ) {
     var matchId by remember { mutableIntStateOf(0) }
-    val match = remember(matchId) { VersusMatch(rules, aiLevel, startLevel, assist = rotationAssist) }
+    val match = remember(matchId) { VersusMatch(rules, aiLevel, startLevel, assist = rotationAssist, hype = hype) }
     val game = match.player
     var frame by remember { mutableLongStateOf(0L) }
     var frameClock by remember { mutableIntStateOf(0) }

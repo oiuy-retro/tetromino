@@ -4,6 +4,8 @@ import com.oiuy.tetromino.ai.AiLevel
 import com.oiuy.tetromino.ai.AiPlayer
 import com.oiuy.tetromino.ai.AiProfile
 import com.oiuy.tetromino.ai.RotationAssist
+import com.oiuy.tetromino.ai.HypeDealer
+import com.oiuy.tetromino.game.Bag
 import com.oiuy.tetromino.game.Game
 import com.oiuy.tetromino.game.GameState
 import kotlin.random.Random
@@ -43,12 +45,18 @@ class VersusMatch(
     cpuProfile: AiProfile = aiLevel.profile,
     /** One-hand rotation assist for the player's side, or null when it is off. */
     assist: AiLevel? = null,
+    /**
+     * Hype mode for the player's side, or null when it is off. It reorders the player's pieces
+     * only, so in score attack the two sides no longer get exactly the same order.
+     */
+    hype: AiLevel? = null,
 ) {
     private val battle = rules == VersusRules.BATTLE
     private val rotationAssist = assist?.let { RotationAssist(it, rules == VersusRules.SCORE_ATTACK) }
     val player = Game(
         startLevel, Random(seed), battle, Random(seed xor 0x5A5A5A5AL),
         spawnRotation = rotationAssist?.let { a -> { g: Game -> a.rotationFor(g) } },
+        pieceSource = hype?.let { HypeDealer(Bag(Random(seed)), it, rules == VersusRules.SCORE_ATTACK, Random(seed + 11)) },
     )
     val cpu = Game(startLevel, Random(seed), battle, Random(seed xor 0x3C3C3C3CL))
     private val ai = AiPlayer(cpuProfile, rules == VersusRules.SCORE_ATTACK, Random(seed + 7))
@@ -70,8 +78,9 @@ class VersusMatch(
     val isPaused: Boolean get() = player.state == GameState.PAUSED
 
     /**
-     * The result screen shows once the match is decided and the losing board's collapse has
-     * had a moment to play (a tap skips it, see [skipToResult]).
+     * The result screen shows once the match is decided and both boards' end animations (the
+     * loser's collapse, the winner's stack flying out of the top) have had a moment to play (a
+     * tap skips them, see [skipToResult]).
      */
     val showResult: Boolean
         get() {
@@ -140,6 +149,15 @@ class VersusMatch(
         resultReason = reason
         sinceResult = 0.0
         player.setSoftDrop(false)
+        // The winner's stack flies out of the top; the loser's falls out of the bottom (a side
+        // that topped out is already collapsing). A draw collapses both.
+        val timeUp = rules == VersusRules.SCORE_ATTACK && timeLeft <= 0.0
+        val loserReason = if (timeUp) "time up" else "match lost"
+        when (r) {
+            VersusResult.WIN -> { player.endAsWinner(); cpu.endAsLoser(loserReason) }
+            VersusResult.LOSS -> { cpu.endAsWinner(); player.endAsLoser(loserReason) }
+            VersusResult.DRAW -> { player.endAsLoser(loserReason); cpu.endAsLoser(loserReason) }
+        }
     }
 
     companion object {

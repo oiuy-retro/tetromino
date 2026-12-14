@@ -52,6 +52,27 @@ class Settings(context: Context) {
     val rotationAssist: com.oiuy.tetromino.ai.AiLevel?
         get() = if (rotationAssistOn) rotationAssistLevel else null
 
+    /** Hype mode: the CPU deals pieces in the order it thinks helps most. Off by default. */
+    var hypeOn: Boolean
+        get() = prefs.getBoolean("hype_on", false)
+        set(v) = prefs.edit().putBoolean("hype_on", v).apply()
+
+    /** How strong hype mode is, as a CPU level; starts at the rotation assist's level. */
+    var hypeLevel: com.oiuy.tetromino.ai.AiLevel
+        get() = prefs.getString("hype_level", null)
+            ?.let { name -> com.oiuy.tetromino.ai.AiLevel.entries.firstOrNull { it.name == name } }
+            ?: rotationAssistLevel
+        set(v) = prefs.edit().putString("hype_level", v.name).apply()
+
+    /** The hype level to play with, or null when hype mode is off. */
+    val hype: com.oiuy.tetromino.ai.AiLevel?
+        get() = if (hypeOn) hypeLevel else null
+
+    /** Best score in Classic (true random) games, kept apart from the main high score. */
+    var classicHighScore: Long
+        get() = prefs.getLong("classic_high_score", 0L)
+        set(v) = prefs.edit().putLong("classic_high_score", v).apply()
+
     /** Chosen sound set; [Soundscape.OFF] for no sound. */
     var soundscape: Soundscape
         get() = Soundscape.fromName(prefs.getString("soundscape", null))

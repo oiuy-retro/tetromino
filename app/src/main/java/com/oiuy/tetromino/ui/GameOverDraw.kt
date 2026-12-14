@@ -20,6 +20,15 @@ object GameOverDraw {
     }
 
     /**
+     * Clip rectangle for the versus victory, where blocks leave through the top: the sides and
+     * bottom match the playfield, and the top is open to the top of the screen.
+     */
+    fun riseClip(fieldX: Float, fieldY: Float, cell: Float): LayoutRect {
+        val width = Game.WIDTH * cell
+        return LayoutRect(fieldX, 0f, width, fieldY + Game.VISIBLE_HEIGHT * cell)
+    }
+
+    /**
      * Canvas Y of the top edge of a falling cell whose bottom is at board row
      * [visualY] (y-up, y = 0 is the bottom row).
      */
