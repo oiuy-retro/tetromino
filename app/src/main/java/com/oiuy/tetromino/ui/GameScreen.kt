@@ -63,6 +63,8 @@ import com.oiuy.tetromino.game.TSpin
 import com.oiuy.tetromino.sound.GameSounds
 import com.oiuy.tetromino.ui.background.BackgroundScene
 import com.oiuy.tetromino.ui.background.BackgroundSceneCanvas
+import com.oiuy.tetromino.versus.VersusMatch
+import com.oiuy.tetromino.versus.VersusRules
 import kotlinx.coroutines.isActive
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -198,7 +200,7 @@ fun GameScreen(settings: com.oiuy.tetromino.Settings, sounds: GameSounds? = null
 }
 
 @Composable
-private fun GameScaffold(
+internal fun GameScaffold(
     game: Game,
     frame: Long,
     highScore: Long,
@@ -218,6 +220,9 @@ private fun GameScaffold(
     kick: FieldKick? = null,
     ripple: DropRipple? = null,
     styles: TileStyleOrder = TileStyleOrder.inOrder,
+    /** A match against the computer: its board is shown beside this one. Null in single-player. */
+    versus: VersusMatch? = null,
+    onSkipResult: () -> Unit = {},
 ) {
     // Every block drawn this frame uses this game's style for the current level.
     tileStyle = styles.styleFor(game.level)
@@ -235,7 +240,9 @@ private fun GameScaffold(
         val clearSp = pxToUnscaledSp(typo.clearPx, density.density, fontScale)
         val marginPx = with(density) { 6.dp.toPx() }
         val playH = (constraints.maxHeight - typo.hudHeightPx).coerceAtLeast(1f)
-        val layout = GameLayoutMath.compute(screenW, playH, marginPx)
+        // In a versus match the player's board takes the left part; the CPU's sits on the right.
+        val playW = if (versus != null) screenW * VersusLayout.PLAYER_FRACTION else screenW
+        val layout = GameLayoutMath.compute(playW, playH, marginPx)
         val fieldOriginY = typo.hudHeightPx + layout.field.y
         // Big clears jolt the playfield and flash it white; a single does neither.
         val kickX = (kick?.offsetX() ?: 0f) * layout.cell
@@ -262,9 +269,14 @@ private fun GameScaffold(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Stat("SCORE", game.score.toString(), Modifier.weight(1.4f), captionSp, titleSp)
-                Stat("LEVEL", game.level.toString(), Modifier.weight(1f), captionSp, titleSp)
-                Stat("LINES", game.lines.toString(), Modifier.weight(1f), captionSp, titleSp)
-                if (game.state != GameState.OVER) {
+                if (versus?.rules == VersusRules.SCORE_ATTACK) {
+                    Stat("LINES", game.lines.toString(), Modifier.weight(1f), captionSp, titleSp)
+                    Stat("TIME", VersusLayout.clock(versus.timeLeft), Modifier.weight(1f), captionSp, titleSp)
+                } else {
+                    Stat("LEVEL", game.level.toString(), Modifier.weight(1f), captionSp, titleSp)
+                    Stat("LINES", game.lines.toString(), Modifier.weight(1f), captionSp, titleSp)
+                }
+                if (game.state != GameState.OVER && versus?.result == null) {
                     PauseButton(
                         sizePx = typo.pauseButtonPx,
                         onClick = onPause,
@@ -318,9 +330,34 @@ private fun GameScaffold(
             }
             game.lineClearEffect?.let { drawFlyingBlocks(it, Offset(layout.field.x, fieldOriginY), layout.cell) }
             game.gameOverEffect?.let { drawFallingGameOver(it, Offset(layout.field.x, fieldOriginY), layout.cell) }
+            if (versus != null) {
+                drawGarbageMeter(game.incomingGarbage, layout.field.right + layout.cell * 0.06f, fieldOriginY + layout.field.height, layout.cell)
+            }
+        }
+        if (versus != null) {
+            val panelX = layout.group.right
+            VersusPanel(
+                match = versus,
+                frame = frame,
+                left = panelX,
+                top = fieldOriginY,
+                width = (screenW - panelX).coerceAtLeast(1f),
+                height = (screenH - fieldOriginY).coerceAtLeast(1f),
+                maxCell = layout.cell * 0.62f,
+                labelSp = captionSp,
+                valueSp = clearSp,
+            ) { drawBoard(versus.cpu) }
         }
         if (popups != null && popups.items.isNotEmpty()) {
-            ScorePopupLayer(popups, frame, screenW / 2f, screenH / 2f, layout.cell)
+            // In a match the popups sit over the player's own field, clear of the CPU's board.
+            val popupX = if (versus != null) layout.field.x + layout.field.width / 2f else screenW / 2f
+            ScorePopupLayer(popups, frame, popupX, screenH / 2f, layout.cell)
+        }
+        if (versus != null && game.state != GameState.PAUSED) {
+            when {
+                versus.result != null -> VersusResultLayer(versus, frame, titleSp, clearSp, onRestart, onExit, onSkipResult)
+                versus.isCountingDown -> VersusCountdown(versus, frame, titleSp, clearSp)
+            }
         }
         when (game.state) {
             GameState.PAUSED -> Overlay {
@@ -332,7 +369,7 @@ private fun GameScaffold(
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(onClick = onExit) { Text("Quit to menu") }
             }
-            GameState.OVER -> GameOverLayer(
+            GameState.OVER -> if (versus == null) GameOverLayer(
                 game = game,
                 frame = frame,
                 // Menu visibility is state only: over + (collapse done or skipped).
@@ -348,6 +385,19 @@ private fun GameScaffold(
             )
             else -> {}
         }
+    }
+}
+
+/** Rows of garbage waiting to rise, as a red bar beside the field growing up from its floor. */
+internal fun DrawScope.drawGarbageMeter(rows: Int, x: Float, floorY: Float, cell: Float) {
+    if (rows <= 0) return
+    val shown = rows.coerceAtMost(Game.VISIBLE_HEIGHT)
+    val w = cell * 0.22f
+    // Warmer and brighter as more rows wait.
+    val color = lerp(Color(0xFFFF8A65), Color(0xFFFF1744), (rows / 8f).coerceAtMost(1f))
+    drawRect(color, Offset(x, floorY - shown * cell), Size(w, shown * cell))
+    for (i in 1 until shown) {
+        drawLine(Color(0x66000000), Offset(x, floorY - i * cell), Offset(x + w, floorY - i * cell), 1f)
     }
 }
 
@@ -524,7 +574,7 @@ private fun Stat(label: String, value: String, modifier: Modifier, caption: Text
 }
 
 @Composable
-private fun Overlay(content: @Composable ColumnScope.() -> Unit) {
+internal fun Overlay(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxSize().background(Color(0xCC000000))
             .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } },
@@ -728,7 +778,7 @@ private fun DrawScope.drawRippleLift(game: Game, ripple: DropRipple, fieldOrigin
     }
 }
 
-private fun DrawScope.drawBoard(game: Game, ripple: DropRipple? = null) {
+internal fun DrawScope.drawBoard(game: Game, ripple: DropRipple? = null) {
     val cell = size.width / Game.WIDTH
     // See-through, so the far background shows under the stack.
     drawRect(FieldTint)

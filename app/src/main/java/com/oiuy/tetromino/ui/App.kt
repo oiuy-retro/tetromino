@@ -23,7 +23,7 @@ import com.oiuy.tetromino.Settings
 import com.oiuy.tetromino.sound.GameSounds
 import com.oiuy.tetromino.sound.Soundscape
 
-private enum class Screen { START, OPTIONS, GAME }
+private enum class Screen { START, OPTIONS, GAME, VERSUS_SETUP, VERSUS }
 
 val Bg = Color(0xFF101018)
 
@@ -37,6 +37,7 @@ fun TetrominoApp(settings: Settings) {
                 Screen.START -> StartScreen(
                     highScore = settings.highScore,
                     onStart = { screen = Screen.GAME },
+                    onVersus = { screen = Screen.VERSUS_SETUP },
                     onOptions = { screen = Screen.OPTIONS },
                 )
                 Screen.OPTIONS -> {
@@ -44,6 +45,23 @@ fun TetrominoApp(settings: Settings) {
                     OptionsScreen(settings, sounds, onBack = { screen = Screen.START })
                 }
                 Screen.GAME -> GameScreen(settings, sounds, onExit = { screen = Screen.START })
+                Screen.VERSUS_SETUP -> {
+                    BackHandler { screen = Screen.START }
+                    VersusSetupScreen(
+                        settings,
+                        onStart = { screen = Screen.VERSUS },
+                        onBack = { screen = Screen.START },
+                    )
+                }
+                Screen.VERSUS -> VersusScreen(
+                    rules = settings.versusRules,
+                    aiLevel = settings.aiLevel,
+                    startLevel = settings.startLevel,
+                    fixedTileStyle = settings.fixedTileStyle,
+                    tapRotatesClockwise = settings.tapRotatesClockwise,
+                    onExit = { screen = Screen.VERSUS_SETUP },
+                    sounds = sounds,
+                )
             }
         }
     }
@@ -70,7 +88,7 @@ private fun rememberGameSounds(settings: Settings): GameSounds {
 }
 
 @Composable
-private fun StartScreen(highScore: Long, onStart: () -> Unit, onOptions: () -> Unit) {
+private fun StartScreen(highScore: Long, onStart: () -> Unit, onVersus: () -> Unit, onOptions: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -81,6 +99,8 @@ private fun StartScreen(highScore: Long, onStart: () -> Unit, onOptions: () -> U
         Text("High score: $highScore", color = Color.LightGray)
         Spacer(Modifier.height(48.dp))
         Button(onClick = onStart, modifier = Modifier.fillMaxWidth(0.6f).height(56.dp)) { Text("Start", fontSize = 20.sp) }
+        Spacer(Modifier.height(16.dp))
+        OutlinedButton(onClick = onVersus, modifier = Modifier.fillMaxWidth(0.6f).height(56.dp)) { Text("Versus CPU", fontSize = 20.sp) }
         Spacer(Modifier.height(16.dp))
         OutlinedButton(onClick = onOptions, modifier = Modifier.fillMaxWidth(0.6f).height(56.dp)) { Text("Options", fontSize = 20.sp) }
         Spacer(Modifier.height(48.dp))

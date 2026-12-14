@@ -48,6 +48,40 @@ Every level has its own block style and background, from a set of 27. By default
 
 The pixel textures are made once and reused, so they cost nothing extra per frame. To render a preview image of every style for checking by eye, run `TILE_PREVIEW_DIR=/tmp/tile-previews ./gradlew testDebugUnitTest --tests '*TilePreviewRender*'`; it writes one PNG per style and a contact sheet, all.png, to that folder.
 
+## Versus CPU
+
+Start > Versus CPU plays against a computer opponent. Pick the rules and the CPU's level (both are remembered), then a 3-second countdown starts the match. Your board takes the left of the screen; the CPU's smaller board, score and lines are on the right. Both sides get the same piece order and start at the starting level from Options. Versus games don't change the high score.
+
+- **Classic battle:** clearing lines sends grey garbage rows to the other side: single 0, double 1, triple 2, Tetris 4, T-spin 2 per line (mini T-spin double 1), plus 1 for back-to-back and a combo bonus (0, 0, 1, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5 by combo count). A perfect clear sends 10. Incoming rows wait in a red meter beside the field; your own clears cancel them first and only the rest is sent. Waiting rows rise after your next piece that locks without clearing, at most 8 per lock, each batch with one gap in a random column. First to top out loses.
+- **Score attack:** a 2-minute race. Higher score when time runs out wins, and topping out loses at once.
+
+The CPU has twenty levels. It plays by the same rules as you and only presses the inputs you have (move, rotate, soft drop, hard drop, hold), under the same gravity and lock delay. Higher levels think less before each piece, press faster and settle for a worse spot less often; from level 14 up they also use hold and tuck pieces under overhangs, and from level 17 up they plan one piece ahead. In tests, level 1 places about 12 pieces a minute, level 10 about 36, level 15 about 70 and level 20 well over 200.
+
+| Level | Plays like |
+|---|---|
+| 1. Dozy | very slow, often puts pieces in odd places |
+| 2. Sleepy | very slow, makes lots of mistakes |
+| 3. Easy | slow, makes lots of mistakes (the first choice) |
+| 4. Relaxed | slow and careless |
+| 5. Steady | unhurried, slips up often |
+| 6. Keen | a little quicker, still slips up often |
+| 7. Sharp | quicker, fewer slips |
+| 8. Quick | quick, still makes mistakes |
+| 9. Tough | quick and fairly steady |
+| 10. Fierce | quick, still slips up now and then |
+| 11. Bold | faster, fewer slips |
+| 12. Bright | faster again, clears lines as they come |
+| 13. Fast | steady and fast |
+| 14. Clever | starts using hold and tucks |
+| 15. Skilled | builds for four-line clears now and then |
+| 16. Expert | builds for four-line clears |
+| 17. Cunning | plans a piece ahead |
+| 18. Ace | very quick, takes T-spins it finds |
+| 19. Master | very fast, never settles for a worse spot |
+| 20. Grandmaster | the fastest there is |
+
+The CPU's code (`app/src/main/java/com/oiuy/tetromino/ai`) is the app's own: it searches every landing spot it can reach for the piece in play (and the held piece from level 14 up, tucks and T-spins included) and scores the resulting board for holes, height and bumpiness.
+
 ## Gestures in detail
 
 A gesture is locked to the first direction the finger clearly moves in (past Android's touch slop). A sideways drag never soft-drops, hard-drops, or holds, and a vertical drag never shifts the piece. A short, slow vertical wiggle does nothing. After a piece locks, a held soft drop ends; start a new drag for the next piece.

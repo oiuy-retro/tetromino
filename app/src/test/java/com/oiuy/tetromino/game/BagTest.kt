@@ -10,7 +10,7 @@ class BagTest {
             val bag = Bag(Random(seed))
             repeat(100) {
                 val group = List(7) { bag.next() }
-                assertEquals(PieceType.entries.toSet(), group.toSet())
+                assertEquals(PieceType.PLAYABLE.toSet(), group.toSet())
             }
         }
     }
@@ -18,7 +18,7 @@ class BagTest {
     @Test fun maxGapBetweenSamePieceIsTwelve() {
         val bag = Bag(Random(42))
         val seq = List(7000) { bag.next() }
-        for (t in PieceType.entries) {
+        for (t in PieceType.PLAYABLE) {
             val idx = seq.indices.filter { seq[it] == t }
             val maxGap = idx.zipWithNext { a, b -> b - a - 1 }.max()
             assertTrue("gap $maxGap for $t", maxGap <= 12)

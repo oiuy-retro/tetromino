@@ -7,7 +7,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PixelTilesTest {
-    private val slots = PieceType.entries.map { pieceSlot(Color(it.argb)) }
+    private val slots = PieceType.PLAYABLE.map { pieceSlot(Color(it.argb)) }
 
     /** Average colour of the opaque pixels, for telling pieces apart. */
     private fun mean(px: IntArray): Triple<Double, Double, Double> {

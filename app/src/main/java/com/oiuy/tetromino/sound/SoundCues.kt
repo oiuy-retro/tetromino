@@ -30,6 +30,9 @@ class SoundCues {
         is GameEvent.TSpinScored -> listOf(Cue(SoundId.TSPIN, 0.8f))
         is GameEvent.LevelUp -> listOf(Cue(SoundId.LEVEL_UP, 0.8f, delay = LEVEL_UP_DELAY))
         GameEvent.GameOver -> listOf(Cue(SoundId.GAME_OVER, 0.9f))
+        // Versus: rising garbage lands with a heavy knock; sending has its own clear sound already.
+        is GameEvent.GarbageRisen -> listOf(Cue(SoundId.LOCK, 1.0f))
+        is GameEvent.GarbageSent -> emptyList()
     }
 
     private fun throttled(id: SoundId, now: Double, gap: Double, volume: Float): List<Cue> {

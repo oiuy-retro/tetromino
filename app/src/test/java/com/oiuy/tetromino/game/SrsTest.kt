@@ -55,7 +55,7 @@ class SrsTest {
     }
 
     @Test fun spawnPositions() {
-        for (t in PieceType.entries) {
+        for (t in PieceType.PLAYABLE) {
             val p = ActivePiece(t, Rotation.SPAWN, if (t == PieceType.O) 4 else 3, Game.SPAWN_TOP)
             val xs = p.cells().map { it.x }.toSet()
             when (t) {
