@@ -30,6 +30,46 @@ class HypeDealerTest {
         }
     }
 
+    /**
+     * Every piece dealt, in a whole game played by a CPU that also uses hold, is the piece that
+     * was first in Up next just before. Checked at the source, so no timing can hide a mismatch.
+     */
+    @Test fun everyPieceDealtWasFirstInUpNext() {
+        for (level in AiLevel.entries) {
+            val honest = Honest(HypeDealer(Bag(Random(5)), level, random = Random(level.ordinal + 7L)))
+            play(honest)
+            assertTrue("level $level dealt ${honest.dealt}", honest.dealt >= 30)
+        }
+        val classic = Honest(com.oiuy.tetromino.game.TrueRandom(Random(12)))
+        play(classic)
+        assertTrue(classic.dealt >= 30)
+    }
+
+    private fun play(source: PieceSource) {
+        val g = Game(pieceSource = source)
+        val cpu = AiPlayer(AiProfile.MASTER, true, Random(3))
+        var t = 0.0
+        while (g.state == GameState.PLAYING && g.piecesPlaced < 60 && t < 600.0) {
+            g.nextQueue() // what the screen shows each frame
+            cpu.update(g, 1 / 30.0); g.tick(1 / 30.0); g.events.drain { }
+            t += 1 / 30.0
+        }
+    }
+
+    /** Fails the test if a dealt piece differs from the first one shown just before. */
+    private class Honest(val inner: PieceSource) : PieceSource {
+        var dealt = 0
+        override fun next(): PieceType {
+            val shown = inner.peek(1).first()
+            val got = inner.next()
+            assertEquals("piece ${dealt + 1}", shown, got)
+            dealt++
+            return got
+        }
+        override fun peek(count: Int) = inner.peek(count)
+        override fun attach(game: Game) = inner.attach(game)
+    }
+
     /** Passes pieces through and remembers every one dealt. */
     private class Recorder(val inner: PieceSource) : PieceSource {
         val dealt = ArrayList<PieceType>()
