@@ -18,6 +18,14 @@ class Game(
     val garbageEnabled: Boolean = false,
     /** Picks the gap column of each incoming garbage batch. */
     private val garbageRandom: Random = Random.Default,
+    /**
+     * Accessibility aid (Options > One-hand rotation assist): when set, asked for the
+     * orientation each new piece should appear in, with [current] already holding the piece at
+     * its spawn position. Null, or a null answer, keeps the normal spawn orientation. The player
+     * still moves and drops the piece, and can rotate it as usual. Skipped when the player has
+     * a rotate buffered for the spawn, so their own choice wins.
+     */
+    private val spawnRotation: ((Game) -> Rotation?)? = null,
 ) {
     companion object {
         const val WIDTH = 10
@@ -220,8 +228,18 @@ class Game(
             return
         }
         current = p
+        var start = p
+        val irsPending = bufferedRotateCw != null && gameTime <= bufferedRotateUntil
+        if (spawnRotation != null && !irsPending) {
+            val want = spawnRotation.invoke(this)
+            if (want != null && want != p.rotation) {
+                val turned = ActivePiece(p.type, want, p.x, p.y)
+                if (fits(turned)) start = turned
+            }
+            current = start
+        }
         // Guideline: the piece drops one row immediately on spawn if nothing is in the way.
-        if (fits(p.moved(0, -1))) current = p.moved(0, -1)
+        if (fits(start.moved(0, -1))) current = start.moved(0, -1)
         gravityTimer = 0.0
         lockTimer = 0.0
         lockResets = 0

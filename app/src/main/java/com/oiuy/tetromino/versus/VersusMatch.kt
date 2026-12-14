@@ -3,6 +3,7 @@ package com.oiuy.tetromino.versus
 import com.oiuy.tetromino.ai.AiLevel
 import com.oiuy.tetromino.ai.AiPlayer
 import com.oiuy.tetromino.ai.AiProfile
+import com.oiuy.tetromino.ai.RotationAssist
 import com.oiuy.tetromino.game.Game
 import com.oiuy.tetromino.game.GameState
 import kotlin.random.Random
@@ -40,9 +41,15 @@ class VersusMatch(
     private val autoPlayer: AiPlayer? = null,
     /** How the CPU plays; tests can pass a stronger profile than the levels offer. */
     cpuProfile: AiProfile = aiLevel.profile,
+    /** One-hand rotation assist for the player's side, or null when it is off. */
+    assist: AiLevel? = null,
 ) {
     private val battle = rules == VersusRules.BATTLE
-    val player = Game(startLevel, Random(seed), battle, Random(seed xor 0x5A5A5A5AL))
+    private val rotationAssist = assist?.let { RotationAssist(it, rules == VersusRules.SCORE_ATTACK) }
+    val player = Game(
+        startLevel, Random(seed), battle, Random(seed xor 0x5A5A5A5AL),
+        spawnRotation = rotationAssist?.let { a -> { g: Game -> a.rotationFor(g) } },
+    )
     val cpu = Game(startLevel, Random(seed), battle, Random(seed xor 0x3C3C3C3CL))
     private val ai = AiPlayer(cpuProfile, rules == VersusRules.SCORE_ATTACK, Random(seed + 7))
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- One-hand rotation assist (Options): the CPU player turns each new piece the way it would play it, so with one hand you only slide and drop. You choose its strength by CPU level, from level 1 (slips often) to the top level (the best it can play). It only sets the orientation; where the piece goes is still yours, a tap still rotates it, and a rotate you press just before the piece appears wins. It plans like a one-handed player can: no hold, and straight drops rather than tucks or spins. Off by default; works in single player and on your side in Versus CPU.
 - Versus CPU: a new mode on the Start screen to play against a computer opponent, with two rules. Classic battle sends grey garbage rows to the other side when you clear lines (Tetris 4, T-spins 2 per line, back-to-back and combo bonuses) and the first to top out loses; your clears cancel garbage that is waiting. Score attack is a 2-minute race on the same pieces, where the higher score wins and topping out loses. Twenty CPU levels, chosen before each match, from a very slow level 1 (about 12 pieces a minute) through level 10 (about 36) to a level 20 that plays faster than any person. The CPU plays by the same rules and inputs as you. Its board, level, score and lines show beside yours, garbage waiting for either side shows as a red meter, and the match starts with a 3-second countdown and ends with a result screen with Rematch. Versus games don't change the high score.
 
 ## 0.4.1 (2026-12-13)
