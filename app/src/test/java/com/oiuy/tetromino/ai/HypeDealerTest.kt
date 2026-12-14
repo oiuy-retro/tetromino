@@ -17,9 +17,15 @@ class HypeDealerTest {
             repeat(40) {
                 if (g.state != GameState.PLAYING) return@repeat
                 val shown = g.nextQueue(1).first()
+                val placed = g.piecesPlaced
                 g.hardDrop()
-                g.tick(1.0)
-                if (g.current != null) assertEquals("level $level", shown, g.current!!.type)
+                // Small steps, so a piece that spawns already resting is checked before it locks.
+                var guard = 600
+                while (g.current == null || g.piecesPlaced == placed) {
+                    if (g.state != GameState.PLAYING || guard-- <= 0) break
+                    g.tick(1 / 120.0)
+                }
+                if (g.current != null && g.piecesPlaced == placed + 1) assertEquals("level $level", shown, g.current!!.type)
             }
         }
     }
