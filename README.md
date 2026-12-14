@@ -55,17 +55,22 @@ Start > Versus CPU plays against a computer opponent. Pick the rules and the CPU
 - **Classic battle:** clearing lines sends grey garbage rows to the other side: single 0, double 1, triple 2, Tetris 4, T-spin 2 per line (mini T-spin double 1), plus 1 for back-to-back and a combo bonus (0, 0, 1, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5 by combo count). A perfect clear sends 10. Incoming rows wait in a red meter beside the field; your own clears cancel them first and only the rest is sent. Waiting rows rise after your next piece that locks without clearing, at most 8 per lock, each batch with one gap in a random column. First to top out loses.
 - **Score attack:** a 2-minute race. Higher score when time runs out wins, and topping out loses at once.
 
-The CPU has five levels. The CPU plays by the same rules as you and only presses the inputs you have (move, rotate, soft drop, hard drop, hold), under the same gravity and lock delay; levels differ in thinking time, input speed, how often they take a worse placement, and how far ahead they plan.
+The CPU has ten levels. It plays by the same rules as you and only presses the inputs you have (move, rotate, hard drop), under the same gravity and lock delay. Higher levels think less before each piece, press faster and settle for a worse spot less often. Level 1 places about 12 pieces a minute and level 10 about 36.
 
 | Level | Plays like |
 |---|---|
-| 1. Rookie | slow, makes regular mistakes, no hold |
-| 2. Casual | steadier, clears lines as they come |
-| 3. Skilled | holds, tucks pieces under overhangs, builds for Tetrises |
-| 4. Expert | quick, plans one piece ahead, takes T-spins it finds |
-| 5. Master | fastest, and never settles for a worse spot |
+| 1. Dozy | very slow, often puts pieces in odd places |
+| 2. Sleepy | very slow, makes lots of mistakes |
+| 3. Easy | slow, makes lots of mistakes (the first choice) |
+| 4. Relaxed | slow and careless |
+| 5. Steady | unhurried, slips up often |
+| 6. Keen | a little quicker, still slips up often |
+| 7. Sharp | quicker, fewer slips |
+| 8. Quick | quick, still makes mistakes |
+| 9. Tough | quick and fairly steady |
+| 10. Fierce | the quickest, with the fewest slips |
 
-The CPU's code (`app/src/main/java/com/oiuy/tetromino/ai`) is the app's own: it searches every reachable landing spot for the current and held piece, including tucks and T-spins, and scores the resulting board for holes, height, bumpiness and a well for Tetrises.
+The CPU's code (`app/src/main/java/com/oiuy/tetromino/ai`) is the app's own: it searches every landing spot it can reach for the piece in play and scores the resulting board for holes, height and bumpiness. The engine can also play much stronger (hold, tucks, T-spins, planning ahead); those settings are used in tests and are not offered as levels.
 
 ## Gestures in detail
 

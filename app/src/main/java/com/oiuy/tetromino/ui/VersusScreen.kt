@@ -198,7 +198,7 @@ internal fun VersusPanel(
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Text(
-            match.aiLevel.label,
+            "Level ${match.aiLevel.ordinal + 1}",
             color = Color(0xFF80DEEA), fontSize = labelSp, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
@@ -238,7 +238,7 @@ internal fun VersusCountdown(match: VersusMatch, frame: Long, titleSp: TextUnit,
         verticalArrangement = Arrangement.Center,
     ) {
         Text(match.rules.label, color = Color.LightGray, fontSize = clearSp)
-        Text("vs ${match.aiLevel.label} CPU", color = Color(0xFF80DEEA), fontSize = clearSp)
+        Text("vs CPU level ${match.aiLevel.ordinal + 1} (${match.aiLevel.label})", color = Color(0xFF80DEEA), fontSize = clearSp)
         Spacer(Modifier.height(12.dp))
         Text(
             ceil(match.countdown).toInt().coerceAtLeast(1).toString(),
@@ -285,7 +285,7 @@ internal fun VersusResultLayer(
         Row {
             ResultColumn("You", match.player)
             Spacer(Modifier.width(32.dp))
-            ResultColumn("${match.aiLevel.label} CPU", match.cpu)
+            ResultColumn("CPU level ${match.aiLevel.ordinal + 1}", match.cpu)
         }
         if (match.rules == VersusRules.BATTLE) {
             Spacer(Modifier.height(8.dp))

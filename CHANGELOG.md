@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Versus CPU: a new mode on the Start screen to play against a computer opponent, with two rules. Classic battle sends grey garbage rows to the other side when you clear lines (Tetris 4, T-spins 2 per line, back-to-back and combo bonuses) and the first to top out loses; your clears cancel garbage that is waiting. Score attack is a 2-minute race on the same pieces, where the higher score wins and topping out loses. Five CPU levels from Rookie to Master, chosen before each match. The CPU plays by the same rules and inputs as you. Its board, level, score and lines show beside yours, garbage waiting for either side shows as a red meter, and the match starts with a 3-second countdown and ends with a result screen with Rematch. Versus games don't change the high score.
+- Versus CPU: a new mode on the Start screen to play against a computer opponent, with two rules. Classic battle sends grey garbage rows to the other side when you clear lines (Tetris 4, T-spins 2 per line, back-to-back and combo bonuses) and the first to top out loses; your clears cancel garbage that is waiting. Score attack is a 2-minute race on the same pieces, where the higher score wins and topping out loses. Ten CPU levels, chosen before each match, from a very slow level 1 (about 12 pieces a minute) to level 10 (about 36). The CPU plays by the same rules and inputs as you. Its board, level, score and lines show beside yours, garbage waiting for either side shows as a red meter, and the match starts with a 3-second countdown and ends with a result screen with Rematch. Versus games don't change the high score.
 
 ## 0.4.1 (2026-12-13)
 

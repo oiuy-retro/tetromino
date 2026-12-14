@@ -56,7 +56,7 @@ class AiTest {
         g.row(1, 3, 4, 5)
         for (x in 0..3) g.board[2][x] = PieceType.Z
         g.debugSetCurrent(ActivePiece(PieceType.T, Rotation.SPAWN, 3, 20))
-        val plan = AiBrain(AiLevel.MASTER, scoreAttack = false, Random(1)).plan(g)!!
+        val plan = AiBrain(AiProfile.MASTER, scoreAttack = false, Random(1)).plan(g)!!
         assertFalse(plan.hold)
         assertEquals(TSpin.FULL, plan.target.tSpin)
     }
@@ -66,7 +66,7 @@ class AiTest {
         g.clearAll()
         for (y in 0 until 4) g.row(y, 9)
         g.debugSetCurrent(ActivePiece(PieceType.I, Rotation.SPAWN, 3, 20))
-        val plan = AiBrain(AiLevel.EXPERT, scoreAttack = true, Random(1)).plan(g)!!
+        val plan = AiBrain(AiProfile.EXPERT, scoreAttack = true, Random(1)).plan(g)!!
         assertEquals(4, AiSim.lock(AiBoard.of(g.board), plan.target).lines)
     }
 
@@ -75,12 +75,12 @@ class AiTest {
         g.clearAll()
         for (y in 0 until 18) g.row(y, 0)
         g.debugSetCurrent(ActivePiece(PieceType.I, Rotation.SPAWN, 3, 21))
-        val plan = AiBrain(AiLevel.ROOKIE, scoreAttack = false, Random(1)).plan(g)!!
+        val plan = AiBrain(AiProfile.ROOKIE, scoreAttack = false, Random(1)).plan(g)!!
         assertFalse(AiSim.lock(AiBoard.of(g.board), plan.target).lockOut)
     }
 
     /** Real-time play at the level's own speed, with gravity, entry delays and all. */
-    private fun survives(level: AiLevel, seconds: Double, seed: Int): Game {
+    private fun survives(level: AiProfile, seconds: Double, seed: Int): Game {
         val g = Game(1, Random(seed))
         val ai = AiPlayer(level, scoreAttack = false, Random(seed))
         var t = 0.0
@@ -94,17 +94,34 @@ class AiTest {
     }
 
     @Test fun skilledPlaysThreeMinutesInRealTime() {
-        val g = survives(AiLevel.SKILLED, 180.0, 4)
+        val g = survives(AiProfile.SKILLED, 180.0, 4)
         assertEquals(GameState.PLAYING, g.state)
         assertTrue("clears lines: ${g.lines}", g.lines >= 40)
     }
 
     @Test fun fasterLevelsPlaceMorePieces() {
-        val rookie = survives(AiLevel.ROOKIE, 60.0, 5).piecesPlaced
-        val casual = survives(AiLevel.CASUAL, 60.0, 5).piecesPlaced
-        val master = survives(AiLevel.MASTER, 60.0, 5).piecesPlaced
+        val rookie = survives(AiProfile.ROOKIE, 60.0, 5).piecesPlaced
+        val casual = survives(AiProfile.CASUAL, 60.0, 5).piecesPlaced
+        val master = survives(AiProfile.MASTER, 60.0, 5).piecesPlaced
         assertTrue("rookie $rookie < casual $casual", rookie < casual)
         assertTrue("casual $casual < master $master", casual < master)
         assertTrue("rookie is gentle: $rookie pieces a minute", rookie in 20..60)
+    }
+
+    @Test fun tenLevelsGetFasterUpToTheOldRookie() {
+        assertEquals(10, AiLevel.entries.size)
+        assertEquals(AiProfile.ROOKIE, AiLevel.LEVEL_10.profile)
+        assertEquals(AiLevel.LEVEL_10, AiLevel.fromName("ROOKIE"))
+        for ((a, b) in AiLevel.entries.zipWithNext()) {
+            assertTrue("$b thinks faster than $a", b.profile.thinkSeconds < a.profile.thinkSeconds)
+            assertTrue("$b presses faster than $a", b.profile.actionSeconds < a.profile.actionSeconds)
+            assertTrue("$b slips less than $a", b.profile.mistakeChance < a.profile.mistakeChance)
+        }
+        val one = survives(AiLevel.LEVEL_1.profile, 60.0, 5).piecesPlaced
+        val five = survives(AiLevel.LEVEL_5.profile, 60.0, 5).piecesPlaced
+        val ten = survives(AiLevel.LEVEL_10.profile, 60.0, 5).piecesPlaced
+        println("pieces a minute: level 1 $one, level 5 $five, level 10 $ten")
+        assertTrue("level 1 $one < level 5 $five < level 10 $ten", one < five && five < ten)
+        assertTrue("level 1 is very gentle: $one pieces a minute", one in 5..16)
     }
 }

@@ -19,10 +19,13 @@ data class AiPlan(
  * Picks where each piece goes. Pure (no timing), so it is unit-tested and used by [AiPlayer].
  */
 class AiBrain(
-    val level: AiLevel,
+    val level: AiProfile,
     scoreAttack: Boolean,
     private val random: Random = Random.Default,
 ) {
+    constructor(level: AiLevel, scoreAttack: Boolean, random: Random = Random.Default) :
+        this(level.profile, scoreAttack, random)
+
     private val eval = AiEvaluator(level.ambition, scoreAttack)
 
     /** Choose the plan for [game]'s current piece, or null if there is no piece. */
@@ -112,10 +115,13 @@ class AiBrain(
  * lines up never throws it off.
  */
 class AiPlayer(
-    val level: AiLevel,
+    val level: AiProfile,
     scoreAttack: Boolean,
     private val random: Random = Random.Default,
 ) {
+    constructor(level: AiLevel, scoreAttack: Boolean, random: Random = Random.Default) :
+        this(level.profile, scoreAttack, random)
+
     val brain = AiBrain(level, scoreAttack, random)
     private var plan: AiPlan? = null
     private var pieceKey: Long = -1

@@ -2,6 +2,7 @@ package com.oiuy.tetromino.versus
 
 import com.oiuy.tetromino.ai.AiLevel
 import com.oiuy.tetromino.ai.AiPlayer
+import com.oiuy.tetromino.ai.AiProfile
 import com.oiuy.tetromino.game.GameState
 import org.junit.Assert.*
 import org.junit.Test
@@ -20,13 +21,13 @@ class VersusMatchTest {
     }
 
     @Test fun bothSidesGetTheSamePieces() {
-        val m = VersusMatch(VersusRules.BATTLE, AiLevel.CASUAL, seed = 11)
+        val m = VersusMatch(VersusRules.BATTLE, AiLevel.LEVEL_10, seed = 11, cpuProfile = AiProfile.CASUAL)
         assertEquals(m.player.current!!.type, m.cpu.current!!.type)
         assertEquals(m.player.nextQueue(5), m.cpu.nextQueue(5))
     }
 
     @Test fun nothingMovesDuringTheCountdown() {
-        val m = VersusMatch(VersusRules.BATTLE, AiLevel.MASTER, seed = 2)
+        val m = VersusMatch(VersusRules.BATTLE, AiLevel.LEVEL_10, seed = 2, cpuProfile = AiProfile.MASTER)
         val y = m.cpu.current!!.y
         repeat(150) { m.tick(1 / 60.0) } // 2.5 s
         assertTrue(m.isCountingDown)
@@ -37,7 +38,7 @@ class VersusMatchTest {
     }
 
     @Test fun pausingThePlayerFreezesTheCpu() {
-        val m = VersusMatch(VersusRules.BATTLE, AiLevel.MASTER, seed = 2)
+        val m = VersusMatch(VersusRules.BATTLE, AiLevel.LEVEL_10, seed = 2, cpuProfile = AiProfile.MASTER)
         repeat(60 * 6) { m.tick(1 / 60.0) }
         m.pause()
         val placed = m.cpu.piecesPlaced
@@ -50,8 +51,8 @@ class VersusMatchTest {
 
     @Test fun scoreAttackEndsWhenTheClockRunsOut() {
         val m = VersusMatch(
-            VersusRules.SCORE_ATTACK, AiLevel.SKILLED, seed = 3,
-            autoPlayer = AiPlayer(AiLevel.SKILLED, true, Random(8)),
+            VersusRules.SCORE_ATTACK, AiLevel.LEVEL_10, seed = 3, cpuProfile = AiProfile.SKILLED,
+            autoPlayer = AiPlayer(AiProfile.SKILLED, true, Random(8)),
         )
         play(m, 200.0)
         assertNotNull(m.result)
@@ -71,7 +72,7 @@ class VersusMatchTest {
     }
 
     @Test fun anIdlePlayerLosesABattleByToppingOut() {
-        val m = play(VersusMatch(VersusRules.BATTLE, AiLevel.EXPERT, seed = 4), 600.0)
+        val m = play(VersusMatch(VersusRules.BATTLE, AiLevel.LEVEL_10, seed = 4, cpuProfile = AiProfile.EXPERT), 600.0)
         assertEquals(VersusResult.LOSS, m.result)
         assertEquals(GameState.OVER, m.player.state)
         assertTrue("garbage reached the player", m.player.garbageReceived > 0)
@@ -84,12 +85,25 @@ class VersusMatchTest {
         var masterWins = 0
         for (seed in 1L..3L) {
             val m = VersusMatch(
-                VersusRules.BATTLE, AiLevel.MASTER, seed = seed,
-                autoPlayer = AiPlayer(AiLevel.ROOKIE, false, Random(seed)),
+                VersusRules.BATTLE, AiLevel.LEVEL_10, seed = seed, cpuProfile = AiProfile.MASTER,
+                autoPlayer = AiPlayer(AiProfile.ROOKIE, false, Random(seed)),
             )
             play(m, 900.0)
             if (m.result == VersusResult.LOSS) masterWins++
         }
         assertEquals(3, masterWins)
+    }
+
+    @Test fun levelTenBeatsLevelOneInABattle() {
+        var wins = 0
+        for (seed in 1L..3L) {
+            val m = VersusMatch(
+                VersusRules.BATTLE, AiLevel.LEVEL_10, seed = seed,
+                autoPlayer = AiPlayer(AiLevel.LEVEL_1, false, Random(seed)),
+            )
+            play(m, 1200.0)
+            if (m.result == VersusResult.LOSS) wins++
+        }
+        assertTrue("level 10 won $wins of 3", wins >= 2)
     }
 }

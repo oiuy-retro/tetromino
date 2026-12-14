@@ -2,6 +2,7 @@ package com.oiuy.tetromino.versus
 
 import com.oiuy.tetromino.ai.AiLevel
 import com.oiuy.tetromino.ai.AiPlayer
+import com.oiuy.tetromino.ai.AiProfile
 import com.oiuy.tetromino.game.Game
 import com.oiuy.tetromino.game.GameState
 import kotlin.random.Random
@@ -37,11 +38,13 @@ class VersusMatch(
     seed: Long = Random.Default.nextLong(),
     /** Plays the player's side too, for tests (null in a real match). */
     private val autoPlayer: AiPlayer? = null,
+    /** How the CPU plays; tests can pass a stronger profile than the levels offer. */
+    cpuProfile: AiProfile = aiLevel.profile,
 ) {
     private val battle = rules == VersusRules.BATTLE
     val player = Game(startLevel, Random(seed), battle, Random(seed xor 0x5A5A5A5AL))
     val cpu = Game(startLevel, Random(seed), battle, Random(seed xor 0x3C3C3C3CL))
-    private val ai = AiPlayer(aiLevel, rules == VersusRules.SCORE_ATTACK, Random(seed + 7))
+    private val ai = AiPlayer(cpuProfile, rules == VersusRules.SCORE_ATTACK, Random(seed + 7))
 
     /** Seconds of "3, 2, 1" left before play starts. */
     var countdown = COUNTDOWN_SECONDS
