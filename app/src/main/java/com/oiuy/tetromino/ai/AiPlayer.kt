@@ -38,6 +38,9 @@ class AiBrain(
     /** Choose the plan for [game]'s current piece, or null if there is no piece. */
     fun plan(game: Game): AiPlan? {
         val cur = game.current ?: return null
+        // A panic surge lasts until its pile clears; while it runs, lines come before anything.
+        if (!game.surgeActive) panicSurge = false
+        eval.linesFirst = panicSurge && game.isSurging
         val board = AiBoard.of(game)
         val queue = game.nextQueue(2)
         val chain = ChainState(game.backToBack, game.combo)
@@ -140,10 +143,21 @@ class AiBrain(
      */
     fun wantsSurge(game: Game): Boolean {
         if (!game.canSurge) return false
+        if (inDanger(game)) {
+            panicSurge = true
+            return true
+        }
+        panicSurge = false
         if (game.surgeCharge >= 1.0 - 1e-9) return true
-        if (inDanger(game)) return true
         return game.garbageEnabled && game.incomingGarbage >= 6 && game.surgeCharge >= 0.5
     }
+
+    /**
+     * True when the surge running now was started in a panic ([wantsSurge] near the top): until
+     * it ends, [plan] goes for as many lines as it can (see [AiEvaluator.linesFirst]).
+     */
+    var panicSurge = false
+        private set
 
     /** The stack, with any garbage on its way, is [PANIC_HEIGHT] rows or more. */
     fun inDanger(game: Game): Boolean =

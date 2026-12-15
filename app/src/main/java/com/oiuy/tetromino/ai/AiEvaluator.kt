@@ -101,6 +101,14 @@ class AiEvaluator(
 ) {
     private val heights = IntArray(AiBoard.W)
 
+    /**
+     * Set while a surge started in a panic runs: the goal is as many lines as possible, packed
+     * into the pile, over anything else. Each packed line is worth far more than usual, however
+     * high the stack, and rows one block short of full count for the lines they are about to
+     * give; no well is kept.
+     */
+    var linesFirst = false
+
     /** Tetris style always builds the well when calm; combo style never does. */
     private val ambition: Double = when (style) {
         AssistStyle.TETRIS -> maxOf(ambition, 1.0)
@@ -113,6 +121,8 @@ class AiEvaluator(
         const val WELL = AiBoard.W - 1
         /** Cost of using up the well for a single, double or triple while calm. */
         private val WASTE = doubleArrayOf(0.0, 4.0, 3.0, 1.5)
+        /** Worth of each line packed during a panic surge ([linesFirst]). */
+        const val LINES_FIRST_REWARD = 15.0
     }
 
     /** How good [board] is to keep playing on. Higher is better. */
@@ -224,6 +234,12 @@ class AiEvaluator(
             }
             else -> {}
         }
+        // In a panic surge, rows one block short of full are lines about to come.
+        if (linesFirst) {
+            var ready = 0
+            for (y in board.floor until maxH) if (Integer.bitCount(board.rows[y]) == AiBoard.W - 1) ready++
+            v += 2.0 * minOf(ready, 6)
+        }
         // Never leave the spawn area blocked.
         if (board.rows[Game.SPAWN_TOP - 1] and 0b0001111000 != 0) v -= 400.0
         return v
@@ -232,7 +248,10 @@ class AiEvaluator(
     /** Reward for the clear made by a lock, under the rules being played. */
     fun clear(out: LockOutcome, chain: ChainState, stackHeight: Int, incoming: Int): Pair<Double, ChainState> {
         if (out.lockOut) return -10_000.0 to chain
-        if (out.packed) return surgeClear(out, stackHeight) to chain
+        if (out.packed) {
+            if (linesFirst) return LINES_FIRST_REWARD * out.lines to chain
+            return surgeClear(out, stackHeight) to chain
+        }
         if (out.release) return surgeRelease(out, chain)
         val (next, b2b) = chain.after(out.lines, out.tSpin)
         if (out.lines == 0) {
