@@ -24,14 +24,16 @@ class AiBrain(
     private val random: Random = Random.Default,
     /** What to aim for; the CPU opponent plays [AssistStyle.BALANCED]. */
     style: AssistStyle = AssistStyle.BALANCED,
-    /** For show: the stack height to build up to and play from (see [AiEvaluator]); 0 = normal. */
-    stackGoal: Int = 0,
+    /**
+     * For show (the home screen): pile up a messy stack, holes and all, about this many rows
+     * high, without clearing lines (see [messValue]). 0 plays properly.
+     */
+    private val messGoal: Int = 0,
 ) {
     constructor(level: AiLevel, scoreAttack: Boolean, random: Random = Random.Default) :
         this(level.profile, scoreAttack, random)
 
-    private val eval = AiEvaluator(level.ambition, scoreAttack, style, stackGoal)
-    private val panicHeight = PANIC_HEIGHT + if (stackGoal > 0) (stackGoal - 8).coerceAtLeast(0) else 0
+    private val eval = AiEvaluator(level.ambition, scoreAttack, style)
 
     /** Choose the plan for [game]'s current piece, or null if there is no piece. */
     fun plan(game: Game): AiPlan? {
@@ -74,6 +76,10 @@ class AiBrain(
         val height = board.heights().max()
         for (p in search.search(piece, level.usesSoftDrop)) {
             val out1 = AiSim.lock(board, p)
+            if (messGoal > 0) {
+                out += AiPlan(hold, p, messValue(out1))
+                continue
+            }
             val (r1, chain1) = eval.clear(out1, chain, height, incoming)
             // Waiting garbage is counted as extra stack height, cleared or not.
             val value = if (next != null && !out1.lockOut) {
@@ -83,6 +89,28 @@ class AiBrain(
             }
             out += AiPlan(hold, p, value)
         }
+    }
+
+    /**
+     * Playing for show: how well a lock adds to a messy pile. Any spot will do (a random part
+     * picks among them, so holes and overhangs come naturally), but no lines are cleared, the
+     * surface stays roughly level so the pile rises evenly, and it stops at [messGoal] rows.
+     */
+    private fun messValue(out: LockOutcome): Double {
+        if (out.lockOut) return -10_000.0
+        val h = out.board.heights()
+        var maxH = 0
+        var bump = 0
+        for (x in 0 until AiBoard.W) {
+            if (h[x] > maxH) maxH = h[x]
+            if (x > 0) bump += kotlin.math.abs(h[x] - h[x - 1])
+        }
+        var v = 4.0 * random.nextDouble()
+        v -= 8.0 * out.lines
+        v -= 0.35 * bump
+        if (maxH > messGoal) v -= 5.0 * (maxH - messGoal)
+        if (out.board.rows[Game.SPAWN_TOP - 1] and 0b0001111000 != 0) v -= 400.0
+        return v
     }
 
     /** Best value of the next piece dropped straight down on [board] (a cheap one-step lookahead). */
@@ -119,7 +147,7 @@ class AiBrain(
 
     /** The stack, with any garbage on its way, is [PANIC_HEIGHT] rows or more. */
     fun inDanger(game: Game): Boolean =
-        AiBoard.of(game.board).heights().max() + game.incomingGarbage >= panicHeight
+        AiBoard.of(game.board).heights().max() + game.incomingGarbage >= PANIC_HEIGHT
 
     companion object {
         /** Stack height (rows) at which the CPU starts a surge in a panic, if it can. */
@@ -143,13 +171,12 @@ class AiPlayer(
     val level: AiProfile,
     scoreAttack: Boolean,
     private val random: Random = Random.Default,
-    /** For show (the home screen): the stack height to build up to; 0 plays normally. */
-    stackGoal: Int = 0,
+    /** How it plays to begin with; [brain] can be swapped between pieces (the home screen does). */
+    var brain: AiBrain = AiBrain(level, scoreAttack, random),
 ) {
     constructor(level: AiLevel, scoreAttack: Boolean, random: Random = Random.Default) :
-        this(level.profile, scoreAttack, random)
+        this(level.profile, scoreAttack, random, AiBrain(level.profile, scoreAttack, random))
 
-    val brain = AiBrain(level, scoreAttack, random, stackGoal = stackGoal)
     private var plan: AiPlan? = null
     private var pieceKey: Long = -1
     private var timer = 0.0

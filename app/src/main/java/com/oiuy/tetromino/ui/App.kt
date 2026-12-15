@@ -112,7 +112,7 @@ private fun StartScreen(
 ) {
     Box(Modifier.fillMaxSize()) {
         // The Grandmaster CPU plays behind the menu.
-        HomeDemo(fixedTileStyle, surge)
+        HomeDemo(fixedTileStyle)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

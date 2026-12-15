@@ -64,26 +64,6 @@ class AiSurgeTest {
         assertFalse("not enough charge to surge", brain.wantsSurge(g))
     }
 
-    @Test fun homeScreenCpuKeepsItsStackHighAndKeepsPlaying() {
-        val g = Game(1, Random(7), surgeEnabled = false)
-        val ai = AiPlayer(AiLevel.LEVEL_20.profile, scoreAttack = true, random = Random(8), stackGoal = 13)
-        var t = 0.0
-        var sum = 0.0
-        var n = 0
-        while (t < 150.0 && g.state == GameState.PLAYING) {
-            ai.update(g, 1 / 60.0)
-            g.tick(1 / 60.0)
-            g.events.drain { }
-            t += 1 / 60.0
-            if (t > 30.0) {
-                sum += AiBoard.of(g.board).heights().max(); n++
-            }
-        }
-        assertTrue("survives at least two minutes (${"%.0f".format(t)}s)", t >= 120.0)
-        assertTrue("stack averages most of the way up (${sum / n})", sum / n >= 9.0)
-        assertTrue("still clearing lines (${g.lines})", g.lines >= 40)
-    }
-
     @Test fun cpuPlaysABattleWithSurge() {
         val m = com.oiuy.tetromino.versus.VersusMatch(
             com.oiuy.tetromino.versus.VersusRules.BATTLE, AiLevel.LEVEL_15, seed = 4, surge = true,
