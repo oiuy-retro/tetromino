@@ -11,10 +11,16 @@ import com.oiuy.tetromino.game.TSpin
  * A compact copy of a playfield for the computer opponent to think with: one Int per row,
  * bit x set when column x is filled. Row 0 is the bottom, as in [Game.board].
  */
-class AiBoard(val rows: IntArray) {
+class AiBoard(
+    val rows: IntArray,
+    /** Surge: lines packed at the bottom (rows 0 until floor, all full); they never clear here. */
+    val floor: Int = 0,
+    /** Surge running: full rows pack at the bottom instead of clearing (see [AiSim.lock]). */
+    val surging: Boolean = false,
+) {
     init { require(rows.size == H) }
 
-    fun copy() = AiBoard(rows.copyOf())
+    fun copy() = AiBoard(rows.copyOf(), floor, surging)
 
     fun filled(x: Int, y: Int): Boolean =
         x !in 0 until W || y < 0 || (y < H && (rows[y] shr x) and 1 == 1)
@@ -39,11 +45,14 @@ class AiBoard(val rows: IntArray) {
         const val H = Game.HEIGHT
         const val FULL = (1 shl W) - 1
 
-        fun of(board: Array<Array<PieceType?>>): AiBoard = AiBoard(IntArray(H) { y ->
+        fun of(board: Array<Array<PieceType?>>, floor: Int = 0, surging: Boolean = false): AiBoard = AiBoard(IntArray(H) { y ->
             var bits = 0
             for (x in 0 until W) if (board[y][x] != null) bits = bits or (1 shl x)
             bits
-        })
+        }, floor, surging)
+
+        /** [game]'s board, with its surge state (packed lines, and whether lines pack now). */
+        fun of(game: Game): AiBoard = of(game.board, game.packedRows, game.isSurging)
     }
 }
 

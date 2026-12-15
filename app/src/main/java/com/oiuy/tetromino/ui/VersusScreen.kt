@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oiuy.tetromino.Settings
 import com.oiuy.tetromino.ai.AiLevel
+import com.oiuy.tetromino.ai.AssistStyle
 import com.oiuy.tetromino.game.Game
 import com.oiuy.tetromino.game.GameState
 import com.oiuy.tetromino.sound.GameSounds
@@ -72,9 +73,15 @@ fun VersusScreen(
     sounds: GameSounds? = null,
     /** One-hand rotation assist level, or null when it is off. */
     rotationAssist: AiLevel? = null,
+    /** Hype mode level for the player's side, or null when it is off. */
+    hype: AiLevel? = null,
+    /** What the rotation assist and hype mode aim for. */
+    assistStyle: AssistStyle = AssistStyle.BALANCED,
+    /** Surge for both sides (Options > Gameplay). */
+    surge: Boolean = false,
 ) {
     var matchId by remember { mutableIntStateOf(0) }
-    val match = remember(matchId) { VersusMatch(rules, aiLevel, startLevel, assist = rotationAssist) }
+    val match = remember(matchId) { VersusMatch(rules, aiLevel, startLevel, assist = rotationAssist, hype = hype, assistStyle = assistStyle, surge = surge) }
     val game = match.player
     var frame by remember { mutableLongStateOf(0L) }
     var frameClock by remember { mutableIntStateOf(0) }
@@ -244,7 +251,7 @@ internal fun VersusCountdown(match: VersusMatch, frame: Long, titleSp: TextUnit,
         Spacer(Modifier.height(12.dp))
         Text(
             ceil(match.countdown).toInt().coerceAtLeast(1).toString(),
-            color = Color.White, fontSize = titleSp * 3, fontWeight = FontWeight.ExtraBold,
+            color = Color.White, fontSize = titleSp * 3, style = displayStyle(),
         )
     }
 }
@@ -281,7 +288,7 @@ internal fun VersusResultLayer(
         else -> "Draw" to Color(0xFFFFE57F)
     }
     Overlay {
-        Text(title, fontSize = titleSp * 1.4f, color = color, fontWeight = FontWeight.Bold)
+        Text(title, fontSize = titleSp * 1.4f, color = color, style = displayStyle())
         Text(match.resultReason, color = Color.Gray)
         Spacer(Modifier.height(16.dp))
         Row {
@@ -318,7 +325,7 @@ fun VersusSetupScreen(settings: Settings, onStart: () -> Unit, onBack: () -> Uni
     var rules by remember { mutableStateOf(settings.versusRules) }
     var level by remember { mutableStateOf(settings.aiLevel) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
-        Text("Versus CPU", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text("Versus CPU", fontSize = 30.sp, color = Color.White, style = displayStyle())
         Spacer(Modifier.height(24.dp))
         Text("Rules", color = Color.White, fontSize = 18.sp)
         for (option in VersusRules.entries) {

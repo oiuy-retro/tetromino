@@ -59,6 +59,11 @@ import com.oiuy.tetromino.game.GameState
 import com.oiuy.tetromino.game.HardDropEffect
 import com.oiuy.tetromino.ai.AiLevel
 import com.oiuy.tetromino.ai.RotationAssist
+import com.oiuy.tetromino.ai.AssistStyle
+import com.oiuy.tetromino.ai.HypeDealer
+import com.oiuy.tetromino.game.Bag
+import com.oiuy.tetromino.game.PieceSource
+import com.oiuy.tetromino.game.TrueRandom
 import com.oiuy.tetromino.game.LineClearEffect
 import com.oiuy.tetromino.game.PieceType
 import com.oiuy.tetromino.game.TSpin
@@ -86,11 +91,25 @@ fun GameScreen(
     sounds: GameSounds? = null,
     /** One-hand rotation assist level, or null when it is off. */
     rotationAssist: AiLevel? = null,
+    /** Hype mode level, or null when it is off. */
+    hype: AiLevel? = null,
+    /** Classic: every piece picked at random on its own, with no 7-bag. */
+    trueRandom: Boolean = false,
+    /** What the rotation assist and hype mode aim for. */
+    assistStyle: AssistStyle = AssistStyle.BALANCED,
+    /** Surge: a button starts a spell where cleared lines pack at the bottom into one big clear. */
+    surge: Boolean = false,
 ) {
     var gameId by remember { mutableIntStateOf(0) }
     val game = remember(gameId) {
-        val assist = rotationAssist?.let { RotationAssist(it) }
-        Game(startLevel = startLevel, spawnRotation = assist?.let { a -> { g: Game -> a.rotationFor(g) } })
+        val assist = rotationAssist?.let { RotationAssist(it, style = assistStyle) }
+        val base: PieceSource = if (trueRandom) TrueRandom() else Bag()
+        Game(
+            startLevel = startLevel,
+            spawnRotation = assist?.let { a -> { g: Game -> a.rotationFor(g) } },
+            pieceSource = hype?.let { HypeDealer(base, it, style = assistStyle) } ?: base,
+            surgeEnabled = surge,
+        )
     }
     var frame by remember { mutableLongStateOf(0L) }
     var best by remember(highScore) { mutableLongStateOf(highScore) }
@@ -194,16 +213,26 @@ private fun parallaxFor(game: Game): Float {
  * Kept so existing call sites that pass [com.oiuy.tetromino.Settings] still compile.
  */
 @Composable
-fun GameScreen(settings: com.oiuy.tetromino.Settings, sounds: GameSounds? = null, onExit: () -> Unit) {
+fun GameScreen(
+    settings: com.oiuy.tetromino.Settings,
+    sounds: GameSounds? = null,
+    onExit: () -> Unit,
+    /** Classic: true random pieces, with its own high score. */
+    classic: Boolean = false,
+) {
     GameScreen(
         startLevel = settings.startLevel,
         fixedTileStyle = settings.fixedTileStyle,
         tapRotatesClockwise = settings.tapRotatesClockwise,
-        highScore = settings.highScore,
-        onHighScore = { settings.highScore = it },
+        highScore = if (classic) settings.classicHighScore else settings.highScore,
+        onHighScore = { if (classic) settings.classicHighScore = it else settings.highScore = it },
         onExit = onExit,
         sounds = sounds,
         rotationAssist = settings.rotationAssist,
+        hype = settings.hype,
+        trueRandom = classic,
+        assistStyle = settings.assistStyle,
+        surge = settings.surgeOn,
     )
 }
 
@@ -293,8 +322,8 @@ internal fun GameScaffold(
                 }
             }
             Text(
-                clearText(game.lastClear),
-                color = Color(0xFFFFD54F),
+                if (game.isSurging) surgeText(game) else clearText(game.lastClear),
+                color = if (game.isSurging) SurgeGlow else Color(0xFFFFD54F),
                 fontSize = clearSp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -319,6 +348,9 @@ internal fun GameScaffold(
                     onHold = onHold,
                     isGrounded = isGrounded,
                 )
+                if (game.surgeEnabled && game.state != GameState.OVER && versus?.result == null) {
+                    SurgeGauge(game, frame, layout)
+                }
             }
         }
         // Line-clear blocks are drawn over the playfield and HUD so they can grow
@@ -354,7 +386,7 @@ internal fun GameScaffold(
                 maxCell = layout.cell * 0.62f,
                 labelSp = captionSp,
                 valueSp = clearSp,
-            ) { drawBoard(versus.cpu) }
+            ) { drawBoard(versus.cpu, drawLeaving = true) }
         }
         if (popups != null && popups.items.isNotEmpty()) {
             // In a match the popups sit over the player's own field, clear of the CPU's board.
@@ -369,7 +401,7 @@ internal fun GameScaffold(
         }
         when (game.state) {
             GameState.PAUSED -> Overlay {
-                Text("Paused", fontSize = titleSp, color = Color.White, fontWeight = FontWeight.Bold)
+                Text("Paused", fontSize = titleSp, color = Color.White, style = displayStyle())
                 Spacer(Modifier.height(24.dp))
                 Button(onClick = onResume) { Text("Resume") }
                 Spacer(Modifier.height(12.dp))
@@ -434,11 +466,153 @@ private fun PauseButton(sizePx: Float, onClick: () -> Unit, modifier: Modifier =
     }
 }
 
+/** Gold of the surge meter and of lines packed during a surge. */
+internal val SurgeGold = Color(0xFFFFC94A)
+/** Cyan of a surge while it runs. */
+internal val SurgeGlow = Color(0xFF7FF3FF)
+
+/**
+ * Surge meter: a tall gauge in the gap left of the field, down by the floor, that fills from the
+ * bottom as lines are cleared, with its percentage on top. A notch marks the quarter a surge
+ * needs. It turns gold once a surge can start, ripples with the rainbow when full, and drains in
+ * cyan while a surge runs. Tap it (or the gap around it) to start a surge.
+ */
+@Composable
+private fun SurgeGauge(game: Game, frame: Long, layout: GameLayout) {
+    val density = LocalDensity.current
+    val fontScale = density.fontScale.coerceAtLeast(0.5f)
+    val cell = layout.cell
+    val gutter = layout.field.x
+    val w = (gutter * 0.62f).coerceIn(cell * 0.42f, cell * 0.85f)
+    val h = cell * 7f
+    val x = ((gutter - w) / 2f).coerceAtLeast(2f)
+    val bottom = layout.field.bottom
+    val top = bottom - h
+    val labelH = cell * 1.05f
+    val ready = game.canSurge
+    val running = game.isSurging
+    val meter = game.surgeMeter.toFloat()
+    val full = !running && meter >= 1f - 1e-6f
+    val label = when {
+        running -> "${kotlin.math.ceil(game.surgeTimeLeft).toInt()}s"
+        full -> "GO"
+        else -> "${(meter * 100f).toInt()}%"
+    }
+    val tint = when {
+        running -> SurgeGlow
+        ready -> SurgeGold
+        else -> Color(0xFF8A8A98)
+    }
+    // Whole gutter strip around the gauge is the tap target.
+    val hitX = 0f
+    val hitW = maxOf(gutter, x + w + 2f)
+    val hitTop = top - labelH * 1.2f
+    Box(
+        Modifier
+            .pxBounds(LayoutRect(hitX, hitTop, hitW, bottom - hitTop))
+            .semantics {
+                contentDescription = when {
+                    running -> "Surge running, $label left"
+                    ready -> "Start surge, meter $label"
+                    else -> "Surge meter $label"
+                }
+                role = Role.Button
+            }
+            .clickable(enabled = ready) { game.activateSurge() },
+    )
+    val numPx = (w * 0.42f).coerceAtLeast(10f)
+    val capPx = (w * 0.27f).coerceAtLeast(8f)
+    Column(
+        Modifier.pxBounds(LayoutRect(x - w * 0.4f, top - labelH, w * 1.8f, labelH)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Bottom,
+    ) {
+        Text(
+            "SURGE", color = Color.Gray, maxLines = 1, softWrap = false,
+            fontSize = pxToUnscaledSp(capPx, density.density, fontScale),
+            style = tightTextStyle(pxToUnscaledSp(capPx, density.density, fontScale)),
+        )
+        Text(
+            label, color = tint, maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold,
+            fontSize = pxToUnscaledSp(numPx, density.density, fontScale),
+            style = tightTextStyle(pxToUnscaledSp(numPx, density.density, fontScale)),
+        )
+    }
+    Canvas(Modifier.pxBounds(LayoutRect(x, top, w, h))) {
+        frame
+        val t = surgeClock()
+        val r = CornerRadius(size.width * 0.3f, size.width * 0.3f)
+        val pad = 3f
+        drawRoundRect(Color(0xE0101018), cornerRadius = r)
+        val innerH = size.height - 2 * pad
+        val fillH = innerH * meter.coerceIn(0f, 1f)
+        val fillTop = pad + innerH - fillH
+        if (fillH > 0.5f) {
+            val brush = if (full) {
+                // Full: the background's rainbow climbs through the gauge.
+                val shift = ((t * 0.6) % 1.0).toFloat()
+                Brush.verticalGradient(
+                    List(9) { i -> surgeRainbowAt(i / 8f + shift) },
+                    startY = pad, endY = pad + innerH,
+                )
+            } else {
+                Brush.verticalGradient(listOf(tint.copy(alpha = 0.95f), lerp(tint, Color.White, 0.25f)), startY = fillTop, endY = pad + innerH)
+            }
+            drawRoundRect(
+                brush,
+                topLeft = Offset(pad, fillTop),
+                size = Size(size.width - 2 * pad, fillH),
+                cornerRadius = CornerRadius(r.x * 0.8f, r.y * 0.8f),
+            )
+            // A bright line on the surface of the fill.
+            drawLine(Color.White.copy(alpha = 0.7f), Offset(pad + 2f, fillTop), Offset(size.width - pad - 2f, fillTop), 2f)
+        }
+        // Ticks at each quarter; the first, the least a surge needs, is longer and brighter.
+        for (q in 1..3) {
+            val y = pad + innerH * (1f - q / 4f)
+            val reach = if (q == 1) size.width * 0.42f else size.width * 0.22f
+            val c = if (q == 1) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.35f)
+            drawLine(c, Offset(0f, y), Offset(reach, y), if (q == 1) 2.5f else 1.5f)
+            drawLine(c, Offset(size.width - reach, y), Offset(size.width, y), if (q == 1) 2.5f else 1.5f)
+        }
+        // Outline: pulses when a full meter is waiting to be used.
+        val pulse = if (full) 0.5f + 0.5f * kotlin.math.sin(t * 6.0).toFloat() else 0f
+        val edge = when {
+            full -> lerp(SurgeGold, Color.White, pulse)
+            ready || running -> tint
+            else -> Color(0xFF4A4A58)
+        }
+        drawRoundRect(edge, cornerRadius = r, style = Stroke(if (full) 3f + 2f * pulse else 2.5f))
+    }
+}
+
+/** Rainbow of the background's clear wave, as a loop: [phase] 0..1 goes once round it. */
+private val SurgeRainbow = listOf(
+    Color(0xFFFF2DF0), Color(0xFF8A3BFF), Color(0xFF2D7BFF), Color(0xFF00E5FF),
+    Color(0xFF2DFF7A), Color(0xFFFFF02D), Color(0xFFFF9A2D), Color(0xFFFF3B3B),
+)
+
+internal fun surgeRainbowAt(phase: Float): Color {
+    val p = ((phase % 1f) + 1f) % 1f * SurgeRainbow.size
+    val i = p.toInt() % SurgeRainbow.size
+    return lerp(SurgeRainbow[i], SurgeRainbow[(i + 1) % SurgeRainbow.size], p - p.toInt())
+}
+
+/** Seconds on a steady clock, for animations drawn without a game timer. */
+private fun surgeClock(): Double = System.nanoTime() / 1e9
+
+private fun surgeText(game: Game): String {
+    val secs = kotlin.math.ceil(game.surgeTimeLeft).toInt()
+    val n = game.packedRows
+    return "SURGE  $n ${if (n == 1) "LINE" else "LINES"}  ${secs}s"
+}
+
 /** Convert a target pixel size to sp that will render at that size even when font scale is not 1. */
 private fun pxToUnscaledSp(px: Float, density: Float, fontScale: Float): TextUnit =
     TextUnit(px / density / fontScale, TextUnitType.Sp)
 
 private fun tightTextStyle(size: TextUnit) = TextStyle(
+    fontFamily = BodyFont,
     fontSize = size,
     lineHeight = size,
     platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -490,9 +664,9 @@ private fun PlayArea(
         ),
     ) {
         Label("NEXT", layout.nextLabel, labelSp)
-        PieceCircle(nextPieces.firstOrNull(), layout.nextCircle, frame, dim = false)
+        PieceCircle(nextPieces.firstOrNull(), layout.nextCircle, frame, dim = false, fill = true)
         layout.previews.forEachIndexed { i, rect ->
-            PieceCircle(nextPieces.getOrNull(i + 1), rect, frame, dim = false, strokeScale = 0.8f)
+            PieceCircle(nextPieces.getOrNull(i + 1), rect, frame, dim = false, strokeScale = 0.8f, fill = true)
         }
         layout.divider?.let { div ->
             Box(Modifier.pxBounds(div).background(Color(0xFF4A4A58)))
@@ -534,6 +708,8 @@ private fun PieceCircle(
     frame: Long,
     dim: Boolean,
     strokeScale: Float = 1f,
+    /** Draw the piece as large as the ring allows (the Up next circles). */
+    fill: Boolean = false,
 ) {
     Canvas(Modifier.pxBounds(rect)) {
         frame
@@ -548,10 +724,21 @@ private fun PieceCircle(
         val minC = cells.minOf { it.first }; val maxC = cells.maxOf { it.first }
         val minR = cells.minOf { it.second }; val maxR = cells.maxOf { it.second }
         val w = maxC - minC + 1; val h = maxR - minR + 1
-        val inner = radius * 1.15f
-        val cell = minOf(inner / 4.2f, inner / maxOf(w, h).coerceAtLeast(1))
-        val ox = center.x - w * cell / 2f
-        val oy = center.y - h * cell / 2f
+        val cell: Float
+        val ox: Float
+        val oy: Float
+        if (fill) {
+            // Up next: as big as the ring allows, the outermost block corners touching its inside edge.
+            val fit = PieceFit.of(type)
+            cell = PieceFit.cellSize(type, radius - stroke)
+            ox = center.x - fit.centerX.toFloat() * cell
+            oy = center.y - fit.centerY.toFloat() * cell
+        } else {
+            val inner = radius * 1.15f
+            cell = minOf(inner / 4.2f, inner / maxOf(w, h).coerceAtLeast(1))
+            ox = center.x - w * cell / 2f
+            oy = center.y - h * cell / 2f
+        }
         val color = if (dim) Color(0xFF6A6A74) else type.color()
         for ((c, r) in cells) drawCell(Offset(ox + (c - minC) * cell, oy + (r - minR) * cell), cell, color)
     }
@@ -566,7 +753,11 @@ private fun clearText(c: ClearResult?): String {
         TSpin.MINI -> "MINI T-SPIN"
         TSpin.NONE -> ""
     }
-    val lines = arrayOf("", "SINGLE", "DOUBLE", "TRIPLE", "TETRIS")[c.lines]
+    val lines = when {
+        c.surge -> "${c.lines}-LINE SURGE"
+        c.lines <= 4 -> arrayOf("", "SINGLE", "DOUBLE", "TRIPLE", "TETRIS")[c.lines]
+        else -> "${c.lines} LINES"
+    }
     parts += listOf(name, lines).filter { it.isNotEmpty() }.joinToString(" ")
     if (c.combo > 0) parts += "COMBO ${c.combo}"
     if (c.perfectClear) parts += "PERFECT CLEAR"
@@ -607,7 +798,7 @@ private fun GameOverLayer(
     frame
     if (showMenu) {
         Overlay {
-            Text("Game Over", fontSize = titleSp, color = Color.White, fontWeight = FontWeight.Bold)
+            Text("Game Over", fontSize = titleSp, color = Color.White, style = displayStyle())
             Text("(${game.gameOverReason})", color = Color.Gray)
             Spacer(Modifier.height(12.dp))
             Text("Score ${game.score}", color = Color.White, fontSize = clearSp)
@@ -636,7 +827,7 @@ private fun GameOverLayer(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text("Game Over", fontSize = titleSp, color = Color.White.copy(alpha = fade), fontWeight = FontWeight.Bold)
+                Text("Game Over", fontSize = titleSp, color = Color.White.copy(alpha = fade), style = displayStyle())
                 Text("(${game.gameOverReason})", color = Color.Gray.copy(alpha = fade))
             }
         }
@@ -700,7 +891,8 @@ private fun ScorePopupLayer(popups: ScorePopups, frame: Long, centerX: Float, ce
                     },
             ) {
                 if (p.title.isNotEmpty()) {
-                    PopupText(p.title, titleColor, sp(cell * 0.82f), FontWeight.ExtraBold, shadow)
+                    // The display face runs wide, so its titles sit a little smaller.
+                    PopupText(p.title, titleColor, sp(cell * 0.72f), FontWeight.Normal, shadow, display = true)
                 }
                 for (extra in p.extras) {
                     if (p.combo > 0 && extra.endsWith("COMBO")) {
@@ -732,16 +924,17 @@ private fun popupHeatColor(heat: Float): Color {
 }
 
 @Composable
-private fun PopupText(text: String, color: Color, size: TextUnit, weight: FontWeight, shadow: Shadow) {
+private fun PopupText(text: String, color: Color, size: TextUnit, weight: FontWeight, shadow: Shadow, display: Boolean = false) {
+    val base = tightTextStyle(size).copy(shadow = shadow)
     Text(
         text,
         color = color,
         fontSize = size,
-        fontWeight = weight,
+        fontWeight = if (display) FontWeight.Normal else weight,
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Visible,
-        style = tightTextStyle(size).copy(shadow = shadow),
+        style = if (display) displayStyle(base) else base,
     )
 }
 
@@ -753,6 +946,12 @@ private var tileStyle = TileStyle.MODERN
 
 /** Level for this frame, for styles whose palette changes with the level. */
 private var tileLevel = 1
+
+/** Set the style and level the next frame's blocks are drawn in (for boards drawn outside a game screen). */
+internal fun setFrameTileStyle(style: TileStyle, level: Int) {
+    tileStyle = style
+    tileLevel = level
+}
 
 private fun DrawScope.drawCell(topLeft: Offset, cell: Float, color: Color, ghost: Boolean = false) {
     drawTile(tileStyle, topLeft, cell, color, ghost, tileLevel)
@@ -768,6 +967,7 @@ private fun litColor(color: Color, glow: Float): Color =
  */
 private fun DrawScope.drawRippleLift(game: Game, ripple: DropRipple, fieldOrigin: Offset, cell: Float) {
     val shown = game.displayBoard()
+    val now = surgeClock()
     for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
         val type = shown[y][x] ?: continue
         val g = ripple.glow(x + 0.5, y + 0.5)
@@ -777,16 +977,62 @@ private fun DrawScope.drawRippleLift(game: Game, ripple: DropRipple, fieldOrigin
             fieldOrigin.y + (Game.VISIBLE_HEIGHT - y - 0.5f) * cell,
         )
         scale(1f + 0.5f * g, pivot = center) {
-            drawCell(
-                Offset(center.x - cell / 2f, center.y - cell / 2f),
-                cell,
-                lerp(type.color(), Color.White, 0.35f * g).copy(alpha = 0.45f * g),
-            )
+            val at = Offset(center.x - cell / 2f, center.y - cell / 2f)
+            if (y < game.shownPackedRows) {
+                // Packed lines lift as a glow only, so the block under it never changes texture.
+                drawRect(lerp(surgeRainbowAt(x * 0.05f + y * 0.12f - (now * 0.45).toFloat()), Color.White, 0.3f).copy(alpha = 0.6f * g), at, Size(cell, cell))
+            } else {
+                drawCell(at, cell, lerp(type.color(), Color.White, 0.35f * g).copy(alpha = 0.45f * g))
+            }
         }
     }
 }
 
-internal fun DrawScope.drawBoard(game: Game, ripple: DropRipple? = null) {
+/**
+ * A line packed during a surge is covered in the background's rainbow, climbing up through the
+ * pile, so it can never pass for an ordinary row, even in the light, bright block styles: the
+ * cover is nearly opaque, each block brightens and dims in turn, a white sheen sweeps across the
+ * pile and every block keeps a darker rainbow rim so the cells still read. It is laid over the
+ * block as it is drawn, so the block underneath keeps its own style and texture (tinting the
+ * block itself made textured styles pick the wrong texture, and flicker as the hard-drop ring
+ * passed).
+ */
+private fun DrawScope.drawPackedGlow(topLeft: Offset, cell: Float, x: Float, y: Float, t: Double) {
+    val phase = (x * 0.05f + y * 0.12f - (t * 0.45).toFloat())
+    val pulse = 0.5f + 0.5f * kotlin.math.sin(t * 4.0 - y * 0.8 - x * 0.3).toFloat()
+    val hue = surgeRainbowAt(phase)
+    drawRect(lerp(hue, Color.White, 0.28f * pulse).copy(alpha = 0.9f), topLeft, Size(cell, cell))
+    // A white sheen sweeping diagonally across the pile.
+    val sweep = (((x + y) * 0.09f - (t * 0.7).toFloat()) % 1f + 1f) % 1f
+    val sheen = (1f - kotlin.math.abs(sweep - 0.5f) * 8f).coerceIn(0f, 1f)
+    if (sheen > 0f) drawRect(Color.White.copy(alpha = 0.55f * sheen), topLeft, Size(cell, cell))
+    // A darker rim of the next colour round, so neighbouring blocks stay apart.
+    val rim = cell * 0.09f
+    drawRect(
+        lerp(surgeRainbowAt(phase + 0.35f), Color.Black, 0.3f).copy(alpha = 0.95f),
+        Offset(topLeft.x + rim / 2f, topLeft.y + rim / 2f), Size(cell - rim, cell - rim),
+        style = androidx.compose.ui.graphics.drawscope.Stroke(rim),
+    )
+}
+
+/** A bright edge along the top of the packed pile, shimmering through the rainbow. */
+private fun DrawScope.drawPackedTop(rows: Int, cell: Float, t: Double) {
+    if (rows <= 0 || rows >= Game.VISIBLE_HEIGHT) return
+    val y = (Game.VISIBLE_HEIGHT - rows) * cell
+    val shift = ((t * 0.45) % 1.0).toFloat()
+    drawLine(
+        Brush.horizontalGradient(List(9) { surgeRainbowAt(it / 8f - shift) }),
+        Offset(0f, y), Offset(size.width, y), cell * 0.22f,
+    )
+    drawLine(Color.White.copy(alpha = 0.9f), Offset(0f, y), Offset(size.width, y), cell * 0.07f)
+}
+
+internal fun DrawScope.drawBoard(
+    game: Game,
+    ripple: DropRipple? = null,
+    /** Also draw end-of-game sections that are already leaving, clipped to this board (the CPU's board). */
+    drawLeaving: Boolean = false,
+) {
     val cell = size.width / Game.WIDTH
     // See-through, so the far background shows under the stack.
     drawRect(FieldTint)
@@ -794,23 +1040,31 @@ internal fun DrawScope.drawBoard(game: Game, ripple: DropRipple? = null) {
     for (y in 1 until Game.VISIBLE_HEIGHT) drawLine(GridLine, Offset(0f, y * cell), Offset(size.width, y * cell))
     fun pos(x: Float, y: Float) = Offset(x * cell, (Game.VISIBLE_HEIGHT - 1 - y) * cell)
     fun pos(x: Int, y: Int) = pos(x.toFloat(), y.toFloat())
-    if (game.gameOverEffect != null) {
-        // The floor has fallen out: keep the top and sides, leave the bottom open.
+    val over = game.gameOverEffect
+    if (over != null) {
+        // Game over: the floor has fallen out, so keep the top and sides and leave the bottom
+        // open. Versus win: the ceiling has opened instead.
         val border = Color(0xFF606070)
         val sw = 2f
-        drawLine(border, Offset(0f, sw / 2f), Offset(size.width, sw / 2f), sw)
+        val edgeY = if (over.upward) size.height - sw / 2f else sw / 2f
+        drawLine(border, Offset(0f, edgeY), Offset(size.width, edgeY), sw)
         drawLine(border, Offset(sw / 2f, 0f), Offset(sw / 2f, size.height), sw)
         drawLine(border, Offset(size.width - sw / 2f, 0f), Offset(size.width - sw / 2f, size.height), sw)
     }
-    val over = game.gameOverEffect
     if (over != null) {
         for (drop in over.drops) {
-            if (over.hasStarted(drop)) continue
+            val started = over.hasStarted(drop)
+            // Sections already leaving are drawn by the caller in full-screen coordinates,
+            // except on the CPU's small board, which draws them here inside its own frame.
+            if (started && !drawLeaving) continue
             val flash = over.mergeFlash(drop)
-            for (c in drop.section.cells) {
-                if (c.y < Game.VISIBLE_HEIGHT && c.y >= 0) {
-                    val color = drop.section.typeAt(c).color()
-                    drawCell(pos(c.x, c.y), cell, if (flash > 0f) lerp(color, Color.White, 0.55f * flash) else color)
+            clipRect(0f, 0f, size.width, size.height) {
+                for (c in drop.section.cells) {
+                    val y = if (started) over.displayY(c, drop).toFloat() else over.boardY(c).toFloat()
+                    if (y < Game.VISIBLE_HEIGHT && y + 1f > 0f) {
+                        val color = drop.section.typeAt(c).color()
+                        drawCell(pos(c.x.toFloat(), y), cell, if (flash > 0f) lerp(color, Color.White, 0.55f * flash) else color)
+                    }
                 }
             }
         }
@@ -821,9 +1075,15 @@ internal fun DrawScope.drawBoard(game: Game, ripple: DropRipple? = null) {
     val effect = game.lineClearEffect
     if (sliding) {
         val shown = game.displayBoard()
+        val now = surgeClock()
+        val packed = game.shownPackedRows
         for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
-            shown[y][x]?.let { drawCell(pos(x, y), cell, it.color()) }
+            shown[y][x]?.let {
+                drawCell(pos(x, y), cell, it.color())
+                if (y < packed) drawPackedGlow(pos(x, y), cell, x.toFloat(), y.toFloat(), now)
+            }
         }
+        drawPackedTop(packed, cell, now)
         drawHardDropTrail(hard!!, cell, ::pos)
         for (c in hard.startCells) {
             val y = hard.visualY(c.y)
@@ -834,23 +1094,32 @@ internal fun DrawScope.drawBoard(game: Game, ripple: DropRipple? = null) {
         return
     }
     if (effect != null) {
-        for (block in effect.settling) {
-            val y = effect.visualY(block)
-            if (y < Game.VISIBLE_HEIGHT && y + 1f > 0f) {
-                val g = ripple?.glow(block.x + 0.5, y + 0.5) ?: 0f
-                drawCell(pos(block.x.toFloat(), y.toFloat()), cell, litColor(block.type.color(), g))
+        val now = surgeClock()
+        // Clipped: lines packed in a surge rise into place from under the floor.
+        clipRect(0f, 0f, size.width, size.height) {
+            for (block in effect.settling) {
+                val y = effect.visualY(block)
+                if (y < Game.VISIBLE_HEIGHT && y + 1f > 0f) {
+                    val g = ripple?.glow(block.x + 0.5, y + 0.5) ?: 0f
+                    val at = pos(block.x.toFloat(), y.toFloat())
+                    drawCell(at, cell, litColor(block.type.color(), g))
+                    if (block.startY - block.drop < game.packedRows) drawPackedGlow(at, cell, block.x.toFloat(), y.toFloat(), now)
+                }
             }
         }
         if (hard != null) drawHardDropTrail(hard, cell, ::pos)
         return
     }
     val shown = game.displayBoard()
+    val now = surgeClock()
     for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
         shown[y][x]?.let {
             val g = ripple?.glow(x + 0.5, y + 0.5) ?: 0f
             drawCell(pos(x, y), cell, litColor(it.color(), g))
+            if (y < game.packedRows) drawPackedGlow(pos(x, y), cell, x.toFloat(), y.toFloat(), now)
         }
     }
+    drawPackedTop(game.packedRows, cell, now)
     if (hard != null) drawHardDropTrail(hard, cell, ::pos)
     val cur = game.current ?: return
     if (game.state != GameState.OVER) {
@@ -901,13 +1170,17 @@ private fun DrawScope.drawHardDropTrail(
 
 /** Game-over sections that have started falling, drawn in full-screen coordinates so they can leave the field. */
 private fun DrawScope.drawFallingGameOver(effect: GameOverEffect, fieldOrigin: Offset, cell: Float) {
-    val clip = GameOverDraw.fallClip(fieldOrigin.x, fieldOrigin.y, cell, size.height)
+    val clip = if (effect.upward) {
+        GameOverDraw.riseClip(fieldOrigin.x, fieldOrigin.y, cell)
+    } else {
+        GameOverDraw.fallClip(fieldOrigin.x, fieldOrigin.y, cell, size.height)
+    }
     clipRect(clip.x, clip.y, clip.right, clip.bottom) {
         for (drop in effect.drops) {
             if (!effect.hasStarted(drop)) continue
             for (c in drop.section.cells) {
                 val color = drop.section.typeAt(c).color()
-                val y = effect.visualY(c, drop).toFloat()
+                val y = effect.displayY(c, drop).toFloat()
                 val topLeft = Offset(
                     fieldOrigin.x + c.x * cell,
                     GameOverDraw.cellTopY(fieldOrigin.y, cell, y),

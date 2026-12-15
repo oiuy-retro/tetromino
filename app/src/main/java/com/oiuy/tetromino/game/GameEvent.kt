@@ -6,7 +6,8 @@ package com.oiuy.tetromino.game
  */
 sealed interface GameEvent {
     /**
-     * Rows were cleared, emitted when the line-clear animation starts. [lines] is 1 to 4.
+     * Rows were cleared, emitted when the line-clear animation starts. [lines] is 1 to 4, or
+     * more when a surge clears its packed pile ([ClearResult.surge]).
      * [result] is the scoring of that lock (null only in old call sites and tests), and
      * [centerRow] is the middle of the cleared rows in board rows (y-up, cell centres at n + 0.5).
      */
@@ -18,6 +19,15 @@ sealed interface GameEvent {
         /** How big the clear feels, from [ClearStrength]. */
         val strength: Float get() = result?.let { ClearStrength.of(it) } ?: ClearStrength.forLines(lines)
     }
+
+    /** A surge started (see [Game.activateSurge]). */
+    data object SurgeStarted : GameEvent
+
+    /**
+     * During a surge, [lines] full rows were packed at the bottom instead of clearing; the pile
+     * now holds [total] lines. Emitted when the packing animation starts.
+     */
+    data class SurgePacked(val lines: Int, val total: Int, val centerRow: Double = 10.0) : GameEvent
 
     /** The active piece moved one column sideways. */
     data object Moved : GameEvent
@@ -36,6 +46,9 @@ sealed interface GameEvent {
 
     /** The game ended (block out or lock out). */
     data object GameOver : GameEvent
+
+    /** Versus: this side won the match; its stack flies out of the top. */
+    data object Won : GameEvent
 
     /** A T-spin that scored without clearing a row. [centerRow] is the piece's middle row. */
     data class TSpinScored(val result: ClearResult, val centerRow: Double) : GameEvent
