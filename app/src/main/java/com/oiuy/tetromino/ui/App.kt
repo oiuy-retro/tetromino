@@ -23,7 +23,7 @@ import com.oiuy.tetromino.Settings
 import com.oiuy.tetromino.sound.GameSounds
 import com.oiuy.tetromino.sound.Soundscape
 
-private enum class Screen { START, OPTIONS, GAME, VERSUS_SETUP, VERSUS }
+private enum class Screen { START, OPTIONS, GAME, CLASSIC, VERSUS_SETUP, VERSUS }
 
 val Bg = Color(0xFF101018)
 
@@ -36,7 +36,9 @@ fun TetrominoApp(settings: Settings) {
             when (screen) {
                 Screen.START -> StartScreen(
                     highScore = settings.highScore,
+                    classicHighScore = settings.classicHighScore,
                     onStart = { screen = Screen.GAME },
+                    onClassic = { screen = Screen.CLASSIC },
                     onVersus = { screen = Screen.VERSUS_SETUP },
                     onOptions = { screen = Screen.OPTIONS },
                 )
@@ -45,6 +47,7 @@ fun TetrominoApp(settings: Settings) {
                     OptionsScreen(settings, sounds, onBack = { screen = Screen.START })
                 }
                 Screen.GAME -> GameScreen(settings, sounds, onExit = { screen = Screen.START })
+                Screen.CLASSIC -> GameScreen(settings, sounds, onExit = { screen = Screen.START }, classic = true)
                 Screen.VERSUS_SETUP -> {
                     BackHandler { screen = Screen.START }
                     VersusSetupScreen(
@@ -62,6 +65,8 @@ fun TetrominoApp(settings: Settings) {
                     onExit = { screen = Screen.VERSUS_SETUP },
                     sounds = sounds,
                     rotationAssist = settings.rotationAssist,
+                    hype = settings.hype,
+                    assistStyle = settings.assistStyle,
                 )
             }
         }
@@ -89,7 +94,14 @@ private fun rememberGameSounds(settings: Settings): GameSounds {
 }
 
 @Composable
-private fun StartScreen(highScore: Long, onStart: () -> Unit, onVersus: () -> Unit, onOptions: () -> Unit) {
+private fun StartScreen(
+    highScore: Long,
+    classicHighScore: Long,
+    onStart: () -> Unit,
+    onClassic: () -> Unit,
+    onVersus: () -> Unit,
+    onOptions: () -> Unit,
+) {
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -98,8 +110,12 @@ private fun StartScreen(highScore: Long, onStart: () -> Unit, onVersus: () -> Un
         Text("Tetromino", fontSize = 44.sp, fontWeight = FontWeight.Bold, color = Color.White)
         Spacer(Modifier.height(8.dp))
         Text("High score: $highScore", color = Color.LightGray)
+        if (classicHighScore > 0) Text("Classic best: $classicHighScore", color = Color.Gray, fontSize = 13.sp)
         Spacer(Modifier.height(48.dp))
         Button(onClick = onStart, modifier = Modifier.fillMaxWidth(0.6f).height(56.dp)) { Text("Start", fontSize = 20.sp) }
+        Spacer(Modifier.height(16.dp))
+        OutlinedButton(onClick = onClassic, modifier = Modifier.fillMaxWidth(0.6f).height(56.dp)) { Text("Classic", fontSize = 20.sp) }
+        Text("True random pieces, no bag", color = Color.Gray, fontSize = 13.sp)
         Spacer(Modifier.height(16.dp))
         OutlinedButton(onClick = onVersus, modifier = Modifier.fillMaxWidth(0.6f).height(56.dp)) { Text("Versus CPU", fontSize = 20.sp) }
         Spacer(Modifier.height(16.dp))
@@ -130,6 +146,10 @@ private fun OptionsScreen(settings: Settings, sounds: GameSounds, onBack: () -> 
         }
         Spacer(Modifier.height(24.dp))
         RotationAssistOption(settings)
+        Spacer(Modifier.height(24.dp))
+        HypeOption(settings)
+        Spacer(Modifier.height(24.dp))
+        AssistStyleOption(settings)
         Spacer(Modifier.height(24.dp))
         TileStylePicker(settings)
         Spacer(Modifier.height(24.dp))

@@ -59,6 +59,11 @@ import com.oiuy.tetromino.game.GameState
 import com.oiuy.tetromino.game.HardDropEffect
 import com.oiuy.tetromino.ai.AiLevel
 import com.oiuy.tetromino.ai.RotationAssist
+import com.oiuy.tetromino.ai.AssistStyle
+import com.oiuy.tetromino.ai.HypeDealer
+import com.oiuy.tetromino.game.Bag
+import com.oiuy.tetromino.game.PieceSource
+import com.oiuy.tetromino.game.TrueRandom
 import com.oiuy.tetromino.game.LineClearEffect
 import com.oiuy.tetromino.game.PieceType
 import com.oiuy.tetromino.game.TSpin
@@ -86,11 +91,22 @@ fun GameScreen(
     sounds: GameSounds? = null,
     /** One-hand rotation assist level, or null when it is off. */
     rotationAssist: AiLevel? = null,
+    /** Hype mode level, or null when it is off. */
+    hype: AiLevel? = null,
+    /** Classic: every piece picked at random on its own, with no 7-bag. */
+    trueRandom: Boolean = false,
+    /** What the rotation assist and hype mode aim for. */
+    assistStyle: AssistStyle = AssistStyle.BALANCED,
 ) {
     var gameId by remember { mutableIntStateOf(0) }
     val game = remember(gameId) {
-        val assist = rotationAssist?.let { RotationAssist(it) }
-        Game(startLevel = startLevel, spawnRotation = assist?.let { a -> { g: Game -> a.rotationFor(g) } })
+        val assist = rotationAssist?.let { RotationAssist(it, style = assistStyle) }
+        val base: PieceSource = if (trueRandom) TrueRandom() else Bag()
+        Game(
+            startLevel = startLevel,
+            spawnRotation = assist?.let { a -> { g: Game -> a.rotationFor(g) } },
+            pieceSource = hype?.let { HypeDealer(base, it, style = assistStyle) } ?: base,
+        )
     }
     var frame by remember { mutableLongStateOf(0L) }
     var best by remember(highScore) { mutableLongStateOf(highScore) }
@@ -194,16 +210,25 @@ private fun parallaxFor(game: Game): Float {
  * Kept so existing call sites that pass [com.oiuy.tetromino.Settings] still compile.
  */
 @Composable
-fun GameScreen(settings: com.oiuy.tetromino.Settings, sounds: GameSounds? = null, onExit: () -> Unit) {
+fun GameScreen(
+    settings: com.oiuy.tetromino.Settings,
+    sounds: GameSounds? = null,
+    onExit: () -> Unit,
+    /** Classic: true random pieces, with its own high score. */
+    classic: Boolean = false,
+) {
     GameScreen(
         startLevel = settings.startLevel,
         fixedTileStyle = settings.fixedTileStyle,
         tapRotatesClockwise = settings.tapRotatesClockwise,
-        highScore = settings.highScore,
-        onHighScore = { settings.highScore = it },
+        highScore = if (classic) settings.classicHighScore else settings.highScore,
+        onHighScore = { if (classic) settings.classicHighScore = it else settings.highScore = it },
         onExit = onExit,
         sounds = sounds,
         rotationAssist = settings.rotationAssist,
+        hype = settings.hype,
+        trueRandom = classic,
+        assistStyle = settings.assistStyle,
     )
 }
 
@@ -354,7 +379,7 @@ internal fun GameScaffold(
                 maxCell = layout.cell * 0.62f,
                 labelSp = captionSp,
                 valueSp = clearSp,
-            ) { drawBoard(versus.cpu) }
+            ) { drawBoard(versus.cpu, drawLeaving = true) }
         }
         if (popups != null && popups.items.isNotEmpty()) {
             // In a match the popups sit over the player's own field, clear of the CPU's board.
@@ -490,9 +515,9 @@ private fun PlayArea(
         ),
     ) {
         Label("NEXT", layout.nextLabel, labelSp)
-        PieceCircle(nextPieces.firstOrNull(), layout.nextCircle, frame, dim = false)
+        PieceCircle(nextPieces.firstOrNull(), layout.nextCircle, frame, dim = false, fill = true)
         layout.previews.forEachIndexed { i, rect ->
-            PieceCircle(nextPieces.getOrNull(i + 1), rect, frame, dim = false, strokeScale = 0.8f)
+            PieceCircle(nextPieces.getOrNull(i + 1), rect, frame, dim = false, strokeScale = 0.8f, fill = true)
         }
         layout.divider?.let { div ->
             Box(Modifier.pxBounds(div).background(Color(0xFF4A4A58)))
@@ -534,6 +559,8 @@ private fun PieceCircle(
     frame: Long,
     dim: Boolean,
     strokeScale: Float = 1f,
+    /** Draw the piece as large as the ring allows (the Up next circles). */
+    fill: Boolean = false,
 ) {
     Canvas(Modifier.pxBounds(rect)) {
         frame
@@ -548,10 +575,21 @@ private fun PieceCircle(
         val minC = cells.minOf { it.first }; val maxC = cells.maxOf { it.first }
         val minR = cells.minOf { it.second }; val maxR = cells.maxOf { it.second }
         val w = maxC - minC + 1; val h = maxR - minR + 1
-        val inner = radius * 1.15f
-        val cell = minOf(inner / 4.2f, inner / maxOf(w, h).coerceAtLeast(1))
-        val ox = center.x - w * cell / 2f
-        val oy = center.y - h * cell / 2f
+        val cell: Float
+        val ox: Float
+        val oy: Float
+        if (fill) {
+            // Up next: as big as the ring allows, the outermost block corners touching its inside edge.
+            val fit = PieceFit.of(type)
+            cell = PieceFit.cellSize(type, radius - stroke)
+            ox = center.x - fit.centerX.toFloat() * cell
+            oy = center.y - fit.centerY.toFloat() * cell
+        } else {
+            val inner = radius * 1.15f
+            cell = minOf(inner / 4.2f, inner / maxOf(w, h).coerceAtLeast(1))
+            ox = center.x - w * cell / 2f
+            oy = center.y - h * cell / 2f
+        }
         val color = if (dim) Color(0xFF6A6A74) else type.color()
         for ((c, r) in cells) drawCell(Offset(ox + (c - minC) * cell, oy + (r - minR) * cell), cell, color)
     }
@@ -786,7 +824,12 @@ private fun DrawScope.drawRippleLift(game: Game, ripple: DropRipple, fieldOrigin
     }
 }
 
-internal fun DrawScope.drawBoard(game: Game, ripple: DropRipple? = null) {
+internal fun DrawScope.drawBoard(
+    game: Game,
+    ripple: DropRipple? = null,
+    /** Also draw end-of-game sections that are already leaving, clipped to this board (the CPU's board). */
+    drawLeaving: Boolean = false,
+) {
     val cell = size.width / Game.WIDTH
     // See-through, so the far background shows under the stack.
     drawRect(FieldTint)
@@ -794,23 +837,31 @@ internal fun DrawScope.drawBoard(game: Game, ripple: DropRipple? = null) {
     for (y in 1 until Game.VISIBLE_HEIGHT) drawLine(GridLine, Offset(0f, y * cell), Offset(size.width, y * cell))
     fun pos(x: Float, y: Float) = Offset(x * cell, (Game.VISIBLE_HEIGHT - 1 - y) * cell)
     fun pos(x: Int, y: Int) = pos(x.toFloat(), y.toFloat())
-    if (game.gameOverEffect != null) {
-        // The floor has fallen out: keep the top and sides, leave the bottom open.
+    val over = game.gameOverEffect
+    if (over != null) {
+        // Game over: the floor has fallen out, so keep the top and sides and leave the bottom
+        // open. Versus win: the ceiling has opened instead.
         val border = Color(0xFF606070)
         val sw = 2f
-        drawLine(border, Offset(0f, sw / 2f), Offset(size.width, sw / 2f), sw)
+        val edgeY = if (over.upward) size.height - sw / 2f else sw / 2f
+        drawLine(border, Offset(0f, edgeY), Offset(size.width, edgeY), sw)
         drawLine(border, Offset(sw / 2f, 0f), Offset(sw / 2f, size.height), sw)
         drawLine(border, Offset(size.width - sw / 2f, 0f), Offset(size.width - sw / 2f, size.height), sw)
     }
-    val over = game.gameOverEffect
     if (over != null) {
         for (drop in over.drops) {
-            if (over.hasStarted(drop)) continue
+            val started = over.hasStarted(drop)
+            // Sections already leaving are drawn by the caller in full-screen coordinates,
+            // except on the CPU's small board, which draws them here inside its own frame.
+            if (started && !drawLeaving) continue
             val flash = over.mergeFlash(drop)
-            for (c in drop.section.cells) {
-                if (c.y < Game.VISIBLE_HEIGHT && c.y >= 0) {
-                    val color = drop.section.typeAt(c).color()
-                    drawCell(pos(c.x, c.y), cell, if (flash > 0f) lerp(color, Color.White, 0.55f * flash) else color)
+            clipRect(0f, 0f, size.width, size.height) {
+                for (c in drop.section.cells) {
+                    val y = if (started) over.displayY(c, drop).toFloat() else over.boardY(c).toFloat()
+                    if (y < Game.VISIBLE_HEIGHT && y + 1f > 0f) {
+                        val color = drop.section.typeAt(c).color()
+                        drawCell(pos(c.x.toFloat(), y), cell, if (flash > 0f) lerp(color, Color.White, 0.55f * flash) else color)
+                    }
                 }
             }
         }
@@ -901,13 +952,17 @@ private fun DrawScope.drawHardDropTrail(
 
 /** Game-over sections that have started falling, drawn in full-screen coordinates so they can leave the field. */
 private fun DrawScope.drawFallingGameOver(effect: GameOverEffect, fieldOrigin: Offset, cell: Float) {
-    val clip = GameOverDraw.fallClip(fieldOrigin.x, fieldOrigin.y, cell, size.height)
+    val clip = if (effect.upward) {
+        GameOverDraw.riseClip(fieldOrigin.x, fieldOrigin.y, cell)
+    } else {
+        GameOverDraw.fallClip(fieldOrigin.x, fieldOrigin.y, cell, size.height)
+    }
     clipRect(clip.x, clip.y, clip.right, clip.bottom) {
         for (drop in effect.drops) {
             if (!effect.hasStarted(drop)) continue
             for (c in drop.section.cells) {
                 val color = drop.section.typeAt(c).color()
-                val y = effect.visualY(c, drop).toFloat()
+                val y = effect.displayY(c, drop).toFloat()
                 val topLeft = Offset(
                     fieldOrigin.x + c.x * cell,
                     GameOverDraw.cellTopY(fieldOrigin.y, cell, y),

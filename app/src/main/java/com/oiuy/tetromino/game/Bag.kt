@@ -6,7 +6,7 @@ import kotlin.random.Random
  * Guideline "Random Generator": deals all seven tetrominoes in a random order, then reshuffles.
  * Keeps a look-ahead queue so the next-piece preview can show any number of upcoming pieces.
  */
-class Bag(private val random: Random = Random.Default) {
+class Bag(private val random: Random = Random.Default) : PieceSource {
     private val queue = ArrayDeque<PieceType>()
 
     private fun refill() {
@@ -15,12 +15,12 @@ class Bag(private val random: Random = Random.Default) {
         queue.addAll(bag)
     }
 
-    fun next(): PieceType {
+    override fun next(): PieceType {
         if (queue.isEmpty()) refill()
         return queue.removeFirst()
     }
 
-    fun peek(count: Int): List<PieceType> {
+    override fun peek(count: Int): List<PieceType> {
         while (queue.size < count) refill()
         return queue.take(count)
     }
