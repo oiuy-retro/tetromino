@@ -109,12 +109,29 @@ class AiEvaluator(
      */
     var linesFirst = false
 
+    private val baseAmbition = ambition
+
+    /**
+     * How the CPU means to play right now (see [Tactician]); set before each piece. Neutral
+     * tactics leave every value below as it was before the CPU looked around.
+     */
+    var tactics: Tactics = Tactics.NEUTRAL
+
+    /** Garbage rows the last [clear] call's lock sends (before cancelling waiting garbage). */
+    var lastAttack = 0
+        private set
+
     /** Tetris style always builds the well when calm; combo style never does. */
-    private val ambition: Double = when (style) {
-        AssistStyle.TETRIS -> maxOf(ambition, 1.0)
-        AssistStyle.COMBO, AssistStyle.FULL_CLEAR -> 0.0
-        else -> ambition
-    }
+    private val ambition: Double
+        get() = when (style) {
+            AssistStyle.TETRIS -> maxOf(baseAmbition, 1.0)
+            AssistStyle.COMBO, AssistStyle.FULL_CLEAR -> 0.0
+            else -> {
+                val t = tactics
+                if (t === Tactics.NEUTRAL) baseAmbition
+                else (baseAmbition * t.ambitionScale + t.ambitionBoost).coerceIn(0.0, 1.0)
+            }
+        }
 
     companion object {
         /** The column kept open for four-line clears. */
@@ -136,6 +153,7 @@ class AiEvaluator(
         }
         // Danger: high stacks, more so with garbage on its way.
         val effMax = maxH + incoming
+        val ambition = this.ambition
         val calm = (1.0 - ((effMax - 6).coerceAtLeast(0)) / 8.0).coerceIn(0.0, 1.0)
         // While a surge runs, any line is worth taking, so no well is kept for four-line clears.
         val build = if (board.surging) 0.0 else ambition * calm
@@ -213,7 +231,7 @@ class AiEvaluator(
         v -= 1.6 * deepWells
         v += build * 1.6 * minOf(wellDepth, 4)
         v -= build * 2.5 * wellBlocked
-        if (effMax > 10) v -= 0.9 * (effMax - 10) * (effMax - 10)
+        if (effMax > 10) v -= 0.9 * tactics.safety * (effMax - 10) * (effMax - 10)
         when (style) {
             // A slot a T can spin into is worth its overhang, more so the fuller its rows are.
             AssistStyle.TSPIN -> {
@@ -247,12 +265,24 @@ class AiEvaluator(
 
     /** Reward for the clear made by a lock, under the rules being played. */
     fun clear(out: LockOutcome, chain: ChainState, stackHeight: Int, incoming: Int): Pair<Double, ChainState> {
+        lastAttack = 0
         if (out.lockOut) return -10_000.0 to chain
+        val t = tactics
+        if (t.bonuses.isEmpty()) return clearValue(out, chain, stackHeight, incoming)
+        val (r, next) = clearValue(out, chain, stackHeight, incoming)
+        var extra = 0.0
+        for (b in t.bonuses) extra += b.value(out)
+        return r + extra to next
+    }
+
+    private fun clearValue(out: LockOutcome, chain: ChainState, stackHeight: Int, incoming: Int): Pair<Double, ChainState> {
+        val ambition = this.ambition
+        val t = tactics
         if (out.packed) {
             if (linesFirst) return LINES_FIRST_REWARD * out.lines to chain
             return surgeClear(out, stackHeight) to chain
         }
-        if (out.release) return surgeRelease(out, chain)
+        if (out.release) return surgeRelease(out, chain, incoming)
         val (next, b2b) = chain.after(out.lines, out.tSpin)
         if (out.lines == 0) {
             // A T-spin with no lines still scores points.
@@ -270,7 +300,10 @@ class AiEvaluator(
             // Points scale with the level for everyone alike, so compare the action itself.
             r = action / 100.0
         } else {
-            r = 4.0 * Attack.rowsSent(result)
+            val rows = Attack.rowsSent(result)
+            lastAttack = rows
+            r = 4.0 * rows * t.attackWeight
+            r += killValue(rows, incoming)
         }
         // Small clears waste a well that was being built, unless the stack is getting high.
         val waste = ambition * (1.0 - danger)
@@ -288,12 +321,24 @@ class AiEvaluator(
     }
 
     /** The pile clearing as a surge ends: scored and sent as [Game] does for a surge. */
-    private fun surgeRelease(out: LockOutcome, chain: ChainState): Pair<Double, ChainState> {
+    private fun surgeRelease(out: LockOutcome, chain: ChainState, incoming: Int): Pair<Double, ChainState> {
         val difficult = out.lines >= 4
         val next = ChainState(difficult, chain.combo + 1)
         val result = ClearResult(out.lines, TSpin.NONE, difficult && chain.backToBack, next.combo, out.perfectClear, 0, surge = true)
-        val r = if (scoreAttack) Game.surgePoints(out.lines) / 100.0 else 4.0 * Attack.rowsSent(result)
-        return r to next
+        if (scoreAttack) return Game.surgePoints(out.lines) / 100.0 to next
+        val rows = Attack.rowsSent(result)
+        lastAttack = rows
+        return 4.0 * rows * tactics.attackWeight + killValue(rows, incoming) to next
+    }
+
+    /**
+     * Battle: a clear whose garbage, after cancelling what is waiting for the CPU, is enough to
+     * push the opponent out of the top is worth [Tactics.killBonus] on top.
+     */
+    private fun killValue(rows: Int, incoming: Int): Double {
+        val room = tactics.killRoom ?: return 0.0
+        val sent = rows - incoming
+        return if (sent > 0 && sent >= room) tactics.killBonus else 0.0
     }
 
     /**
