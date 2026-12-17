@@ -37,6 +37,9 @@ sealed interface GameEvent {
     /** The game ended (block out or lock out). */
     data object GameOver : GameEvent
 
+    /** Versus: this side won the match; its stack flies out of the top. */
+    data object Won : GameEvent
+
     /** A T-spin that scored without clearing a row. [centerRow] is the piece's middle row. */
     data class TSpinScored(val result: ClearResult, val centerRow: Double) : GameEvent
 
