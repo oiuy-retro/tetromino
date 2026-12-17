@@ -6,6 +6,10 @@ import com.oiuy.tetromino.ai.AiPlayer
 import com.oiuy.tetromino.ai.AiProfile
 import com.oiuy.tetromino.ai.RotationAssist
 import com.oiuy.tetromino.ai.HypeDealer
+import com.oiuy.tetromino.ai.MatchContext
+import com.oiuy.tetromino.ai.MatchMode
+import com.oiuy.tetromino.ai.SideView
+import com.oiuy.tetromino.ai.Situation
 import com.oiuy.tetromino.game.Bag
 import com.oiuy.tetromino.game.Game
 import com.oiuy.tetromino.game.GameState
@@ -66,6 +70,17 @@ class VersusMatch(
     )
     val cpu = Game(startLevel, Random(seed), battle, Random(seed xor 0x3C3C3C3CL), surgeEnabled = surge)
     private val ai = AiPlayer(cpuProfile, rules == VersusRules.SCORE_ATTACK, Random(seed + 7))
+
+    /** What either computer side sees of the match: both boards, and the clock in score attack. */
+    private val context = MatchContext { g ->
+        val other = if (g === cpu) player else cpu
+        Situation(
+            if (battle) MatchMode.BATTLE else MatchMode.SCORE_ATTACK,
+            SideView.of(g),
+            SideView.of(other),
+            if (battle) null else timeLeft,
+        )
+    }
 
     /** Seconds of "3, 2, 1" left before play starts. */
     var countdown = COUNTDOWN_SECONDS
@@ -140,9 +155,9 @@ class VersusMatch(
             dt = minOf(dt, timeLeft)
             timeLeft -= dt
         }
-        autoPlayer?.update(player, dt)
+        autoPlayer?.update(player, dt, context)
         player.tick(dt)
-        ai.update(cpu, dt)
+        ai.update(cpu, dt, context)
         cpu.tick(dt)
         if (battle) {
             cpu.receiveGarbage(player.takeOutgoingGarbage())
