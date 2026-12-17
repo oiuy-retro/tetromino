@@ -74,6 +74,11 @@ class Settings(context: Context) {
         set(v) = prefs.edit().putString("assist_style", v.name).apply()
 
     /** Best score in Classic (true random) games, kept apart from the main high score. */
+    /** Surge (Options > Gameplay): cleared lines can pack at the bottom into one big clear. Off by default. */
+    var surgeOn: Boolean
+        get() = prefs.getBoolean("surge_on", false)
+        set(v) = prefs.edit().putBoolean("surge_on", v).apply()
+
     var classicHighScore: Long
         get() = prefs.getLong("classic_high_score", 0L)
         set(v) = prefs.edit().putLong("classic_high_score", v).apply()
