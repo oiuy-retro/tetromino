@@ -94,6 +94,8 @@ fun VersusScreen(
     val ripple = remember(matchId) { DropRipple() }
     val styles = remember(matchId) { TileStyleOrder.forNewGame(fixedTileStyle) }
 
+    CrashNotes("Versus CPU level ${aiLevel.ordinal + 1} (${rules.label})", game, styles)
+
     LaunchedEffect(match, frameClock) {
         var last = -1L
         while (isActive) {

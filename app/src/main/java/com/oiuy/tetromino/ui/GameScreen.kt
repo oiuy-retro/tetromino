@@ -128,6 +128,8 @@ fun GameScreen(
     // Which block style each level uses, picked once per game and kept until the next game.
     val styles = remember(gameId) { TileStyleOrder.forNewGame(fixedTileStyle) }
 
+    CrashNotes(if (trueRandom) "Classic" else "Marathon", game, styles)
+
     LaunchedEffect(game, frameClock) {
         var last = -1L
         var savedOver = false
@@ -993,9 +995,12 @@ private inline fun joinsWhere(x: Int, y: Int, same: (x: Int, y: Int) -> Boolean)
     (if (same(x - 1, y)) Joins.LEFT else 0) or (if (same(x + 1, y)) Joins.RIGHT else 0) or
         (if (same(x, y + 1)) Joins.UP else 0) or (if (same(x, y - 1)) Joins.DOWN else 0)
 
-/** The [Joins] of the block at [x], [y] on [board] to blocks of the same type. */
+/**
+ * The [Joins] of the block at [x], [y] on [board] to blocks of the same type. None for a block
+ * that is not on the board: lines packed in a surge come up from under the floor, below row 0.
+ */
 internal fun boardJoins(board: Array<Array<PieceType?>>, x: Int, y: Int): Int {
-    val type = board[y][x] ?: return 0
+    val type = board.getOrNull(y)?.getOrNull(x) ?: return 0
     return joinsWhere(x, y) { ox, oy -> board.getOrNull(oy)?.getOrNull(ox) == type }
 }
 
