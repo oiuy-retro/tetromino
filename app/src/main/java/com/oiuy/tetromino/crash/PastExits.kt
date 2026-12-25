@@ -40,10 +40,14 @@ internal object PastExits {
             val text = CrashReporter.report(
                 time = exit.timestamp,
                 kind = kind,
-                error = exit.description?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "Android gave no reason",
+                // Android's own wording is long and technical, so it goes further down.
+                error = kind,
                 playing = note,
                 version = if (updated > exit.timestamp) "an earlier build than $version" else version,
-                extra = "Memory: ${exit.pss / 1024} MB (${exit.rss / 1024} MB with shared memory)",
+                extra = listOfNotNull(
+                    exit.pss.takeIf { it > 0 }?.let { "Memory: ${it / 1024} MB" },
+                    exit.description?.takeIf { it.isNotBlank() }?.let { "Android's note: $it" },
+                ).joinToString("\n"),
                 details = CrashReporter.shorten(detailsOf(exit)),
             )
             store.save(exit.timestamp, text)

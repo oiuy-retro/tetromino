@@ -41,7 +41,7 @@ object CrashReporter {
 
     /** The screen that is open, for crashes outside a game. */
     @Volatile
-    var screen: String = "starting up"
+    var screen: String = "Starting up"
 
     /** Call first thing in the app's life. */
     fun install(context: Context) {
