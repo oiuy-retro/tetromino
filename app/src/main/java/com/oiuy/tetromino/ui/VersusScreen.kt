@@ -171,7 +171,7 @@ fun VersusScreen(
 /**
  * The CPU's side: its name and level, its board (with its own garbage meter), its score and, when
  * Surge is on, its own surge meter: the same gauge as the player's, down by the CPU's floor just
- * right of its garbage meter, with its percentage (or seconds left) beside the score.
+ * right of its garbage meter. The CPU's gauge has no percentage text.
  */
 @Composable
 internal fun VersusPanel(
@@ -191,7 +191,7 @@ internal fun VersusPanel(
     val cpu = match.cpu
     val showSurge = cpu.surgeEnabled && cpu.state != GameState.OVER && match.result == null
     val textPx = with(density) {
-        (labelSp.value * (if (showSurge) 3.4f else 2.2f) + valueSp.value * 2.4f).sp.toPx()
+        (labelSp.value * 2.2f + valueSp.value * 2.4f).sp.toPx()
     }
     val meterW = maxCell * (if (showSurge) 0.3f + CPU_SURGE_COLUMN else 0.3f)
     val cell = minOf(
@@ -248,17 +248,14 @@ internal fun VersusPanel(
         )
         Text("LINES", color = Color.Gray, fontSize = labelSp, maxLines = 1)
         Text(cpu.lines.toString(), color = Color.White, fontSize = valueSp, fontWeight = FontWeight.Bold, maxLines = 1)
-        if (showSurge) {
-            Row {
-                Text("SURGE ", color = Color.Gray, fontSize = labelSp, maxLines = 1)
-                Text(
-                    surgeLabel(cpu), color = surgeTint(cpu), fontSize = labelSp,
-                    fontWeight = FontWeight.Bold, maxLines = 1,
-                )
-            }
-        }
     }
 }
+
+/**
+ * The CPU's surge gauge is the bar only. It never shows the percentage, GO or seconds text
+ * that the player's gauge shows above its own bar.
+ */
+internal fun cpuSurgeReadout(@Suppress("UNUSED_PARAMETER") game: Game): String? = null
 
 /** Width of the CPU's surge gauge, in the CPU board's cells. */
 private const val CPU_SURGE_WIDTH = 0.55f
