@@ -110,7 +110,7 @@ class AiTest {
 
     @Test fun twentyLevelsGetFasterWithTheOldRookieAtTen() {
         assertEquals(20, AiLevel.entries.size)
-        assertEquals(AiProfile.ROOKIE, AiLevel.LEVEL_10.profile)
+        assertEquals(AiProfile.ROOKIE.copy(awareness = 0.5), AiLevel.LEVEL_10.profile)
         assertEquals(AiLevel.LEVEL_10, AiLevel.fromName("ROOKIE"))
         for ((a, b) in AiLevel.entries.zipWithNext()) {
             assertTrue("$b thinks faster than $a", b.profile.thinkSeconds < a.profile.thinkSeconds)

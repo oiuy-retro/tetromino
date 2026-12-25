@@ -21,6 +21,12 @@ data class AiProfile(
     val lookahead: Boolean = false,
     /** 0 = clears lines as soon as it can; 1 = builds for four-line clears and T-spins. */
     val ambition: Double = 0.0,
+    /**
+     * 0 to 1: how much it notices beyond its own stack (see [Tactician]): when garbage will rise,
+     * how close the opponent is to the top and what it is about to send, the clock and the
+     * scores in score attack, and when a surge pays off. 0 plays as the first versions did.
+     */
+    val awareness: Double = 0.0,
 ) {
     companion object {
         /** The gentlest of the first set of levels; now level 10 of the twenty. */
@@ -34,13 +40,18 @@ data class AiProfile(
     }
 }
 
+/** Awareness each CPU level adds (see [AiLevel]). */
+private const val AWARENESS_STEP = 0.05
+
 /**
  * The twenty CPU levels a player picks from. Level 10 plays like the first version's easiest
  * level. Levels 1 to 9 think longer, press more slowly and slip up more often than it; levels
  * 11 to 20 step up through the stronger players (hold, tucks, T-spins, planning a piece ahead)
- * to a level 20 that is quicker than the first version's Master.
+ * to a level 20 that is quicker than the first version's Master. Awareness of the match around
+ * it (see [AiProfile.awareness]) grows with the level, 0.05 a level, so level 20 notices
+ * everything and level 1 next to nothing.
  */
-enum class AiLevel(val label: String, val description: String, val profile: AiProfile) {
+enum class AiLevel(val label: String, val description: String, base: AiProfile) {
     LEVEL_1("Dozy", "Very slow, often puts pieces in odd places", AiProfile(3.2, 0.60, 0.55, 8)),
     LEVEL_2("Sleepy", "Very slow, makes lots of mistakes", AiProfile(2.8, 0.52, 0.50, 7)),
     LEVEL_3("Easy", "Slow, makes lots of mistakes", AiProfile(2.4, 0.46, 0.45, 7)),
@@ -65,6 +76,9 @@ enum class AiLevel(val label: String, val description: String, val profile: AiPr
     LEVEL_19("Master", "Very fast and never settles for a worse spot", AiProfile.MASTER),
     LEVEL_20("Grandmaster", "The fastest there is",
         AiProfile(0.035, 0.018, 0.0, 1, usesHold = true, usesSoftDrop = true, lookahead = true, ambition = 1.0));
+
+    /** How this level plays: its base profile, with awareness set by the level. */
+    val profile: AiProfile = base.copy(awareness = (ordinal + 1) * AWARENESS_STEP)
 
     companion object {
         /** Saved choice, or level 3. The first version's five levels map onto their place in the twenty. */

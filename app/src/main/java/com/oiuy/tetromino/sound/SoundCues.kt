@@ -35,6 +35,9 @@ class SoundCues {
         // Versus: rising garbage lands with a heavy knock; sending has its own clear sound already.
         is GameEvent.GarbageRisen -> listOf(Cue(SoundId.LOCK, 1.0f))
         is GameEvent.GarbageSent -> emptyList()
+        // Surge: the fanfare as it starts; packed lines thud softly into the pile.
+        GameEvent.SurgeStarted -> listOf(Cue(SoundId.LEVEL_UP, 0.7f))
+        is GameEvent.SurgePacked -> listOf(Cue(packId(event.lines), 0.5f))
     }
 
     private fun throttled(id: SoundId, now: Double, gap: Double, volume: Float): List<Cue> {
@@ -42,6 +45,13 @@ class SoundCues {
         if (last != null && now - last < gap && now >= last) return emptyList()
         lastPlayed[id] = now
         return listOf(Cue(id, volume))
+    }
+
+    private fun packId(lines: Int): SoundId = when (lines.coerceIn(1, 4)) {
+        1 -> SoundId.CLEAR_1
+        2 -> SoundId.CLEAR_2
+        3 -> SoundId.CLEAR_3
+        else -> SoundId.CLEAR_4
     }
 
     private fun clear(event: GameEvent.LinesCleared): List<Cue> {
