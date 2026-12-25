@@ -77,9 +77,11 @@ fun VersusScreen(
     hype: AiLevel? = null,
     /** What the rotation assist and hype mode aim for. */
     assistStyle: AssistStyle = AssistStyle.BALANCED,
+    /** Surge for both sides (Options > Gameplay). */
+    surge: Boolean = false,
 ) {
     var matchId by remember { mutableIntStateOf(0) }
-    val match = remember(matchId) { VersusMatch(rules, aiLevel, startLevel, assist = rotationAssist, hype = hype, assistStyle = assistStyle) }
+    val match = remember(matchId) { VersusMatch(rules, aiLevel, startLevel, assist = rotationAssist, hype = hype, assistStyle = assistStyle, surge = surge) }
     val game = match.player
     var frame by remember { mutableLongStateOf(0L) }
     var frameClock by remember { mutableIntStateOf(0) }
@@ -166,7 +168,11 @@ fun VersusScreen(
     )
 }
 
-/** The CPU's side: its name and level, its board (with its own garbage meter) and its score. */
+/**
+ * The CPU's side: its name and level, its board (with its own garbage meter), its score and, when
+ * Surge is on, its own surge meter: the same gauge as the player's, down by the CPU's floor just
+ * right of its garbage meter. The CPU's gauge has no percentage text.
+ */
 @Composable
 internal fun VersusPanel(
     match: VersusMatch,
@@ -183,8 +189,11 @@ internal fun VersusPanel(
     frame
     val density = LocalDensity.current
     val cpu = match.cpu
-    val textPx = with(density) { (labelSp.value * 2.2f + valueSp.value * 2.4f).sp.toPx() }
-    val meterW = maxCell * 0.3f
+    val showSurge = cpu.surgeEnabled && cpu.state != GameState.OVER && match.result == null
+    val textPx = with(density) {
+        (labelSp.value * 2.2f + valueSp.value * 2.4f).sp.toPx()
+    }
+    val meterW = maxCell * (if (showSurge) 0.3f + CPU_SURGE_COLUMN else 0.3f)
     val cell = minOf(
         maxCell,
         ((width * 0.9f) - meterW) / Game.WIDTH,
@@ -192,7 +201,9 @@ internal fun VersusPanel(
     ).coerceAtLeast(2f)
     val boardW = cell * Game.WIDTH
     val boardH = cell * Game.VISIBLE_HEIGHT
-    val panelW = boardW + cell * 0.3f
+    val surgeX = boardW + cell * 0.36f
+    val surgeW = cell * CPU_SURGE_WIDTH
+    val panelW = if (showSurge) surgeX + surgeW + cell * 0.06f else boardW + cell * 0.3f
     Column(
         Modifier
             .offset { IntOffset((left + (width - panelW) / 2f).roundToInt(), top.roundToInt()) }
@@ -222,6 +233,12 @@ internal fun VersusPanel(
             if (cpu.incomingGarbage > 0) {
                 drawGarbageMeter(cpu.incomingGarbage, boardW + cell * 0.06f, boardH, cell)
             }
+            if (showSurge) {
+                val h = cell * 7f
+                inset(surgeX, size.height - h, (size.width - surgeX - surgeW).coerceAtLeast(0f), 0f) {
+                    drawSurgeMeter(cpu, line = (surgeW / 26f).coerceIn(0.35f, 1f))
+                }
+            }
         }
         Spacer(Modifier.height(4.dp))
         Text("SCORE", color = Color.Gray, fontSize = labelSp, maxLines = 1)
@@ -233,6 +250,17 @@ internal fun VersusPanel(
         Text(cpu.lines.toString(), color = Color.White, fontSize = valueSp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
+
+/**
+ * The CPU's surge gauge is the bar only. It never shows the percentage, GO or seconds text
+ * that the player's gauge shows above its own bar.
+ */
+internal fun cpuSurgeReadout(@Suppress("UNUSED_PARAMETER") game: Game): String? = null
+
+/** Width of the CPU's surge gauge, in the CPU board's cells. */
+private const val CPU_SURGE_WIDTH = 0.55f
+/** Width the CPU's surge gauge adds beside its board, gaps included, in cells. */
+private const val CPU_SURGE_COLUMN = 0.06f + CPU_SURGE_WIDTH + 0.06f
 
 /** "3, 2, 1" over both boards before play starts. Touches wait until it ends. */
 @Composable
@@ -249,7 +277,7 @@ internal fun VersusCountdown(match: VersusMatch, frame: Long, titleSp: TextUnit,
         Spacer(Modifier.height(12.dp))
         Text(
             ceil(match.countdown).toInt().coerceAtLeast(1).toString(),
-            color = Color.White, fontSize = titleSp * 3, fontWeight = FontWeight.ExtraBold,
+            color = Color.White, fontSize = titleSp * 3, style = displayStyle(),
         )
     }
 }
@@ -286,7 +314,7 @@ internal fun VersusResultLayer(
         else -> "Draw" to Color(0xFFFFE57F)
     }
     Overlay {
-        Text(title, fontSize = titleSp * 1.4f, color = color, fontWeight = FontWeight.Bold)
+        Text(title, fontSize = titleSp * 1.4f, color = color, style = displayStyle())
         Text(match.resultReason, color = Color.Gray)
         Spacer(Modifier.height(16.dp))
         Row {
@@ -323,7 +351,7 @@ fun VersusSetupScreen(settings: Settings, onStart: () -> Unit, onBack: () -> Uni
     var rules by remember { mutableStateOf(settings.versusRules) }
     var level by remember { mutableStateOf(settings.aiLevel) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
-        Text("Versus CPU", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text("Versus CPU", fontSize = 30.sp, color = Color.White, style = displayStyle())
         Spacer(Modifier.height(24.dp))
         Text("Rules", color = Color.White, fontSize = 18.sp)
         for (option in VersusRules.entries) {
