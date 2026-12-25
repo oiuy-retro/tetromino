@@ -38,7 +38,7 @@ list)
   tap "Continue to the game"; sleep 2; tap Options; shot options; Q; tap "Crash reports"; Q; shot list
   crash 25 ;;
 native)
-  start; sleep 6; echo "== native crash"; adb shell run-as $P kill -11 $(adb shell pidof $P); sleep 8; start; sleep 5; Q; tap "See the report"; Q | cut -c1-1500
+  start; sleep 6; echo "== native crash"; adb shell run-as $P kill -11 $(adb shell pidof $P); sleep 8; start; sleep 5; Q; tap "See the report"; shot rep$1; adb shell "run-as com.oiuy.tetromino sh -c 'ls -la no_backup/crashes; for f in no_backup/crashes/crash*; do echo == \$f; head -c 3500 \$f; done'"
   adb shell am force-stop $P; echo "== start-up crash"; start --es boom start; sleep 5; start; sleep 5; Q
   crash 25 ;;
 frozen)
@@ -46,7 +46,7 @@ frozen)
   echo "== out of memory"; start --es boom oom; sleep 20; start; sleep 5; Q
   adb shell am force-stop $P; sleep 1; adb shell settings put global hide_error_dialogs 0; echo "== freeze"; start --es boom anr; sleep 7; (for i in 1 2 3; do timeout 5 adb shell input tap 300 300; done) ; sleep 14; shot anr; tap "Close app"; sleep 3; adb shell pidof $P
   adb shell dumpsys activity exit-info $P | head -20
-  start; sleep 5; Q; tap "See the report"; Q | cut -c1-1500
+  start; sleep 5; Q; tap "See the report"; shot rep$1; adb shell "run-as com.oiuy.tetromino sh -c 'ls -la no_backup/crashes; for f in no_backup/crashes/crash*; do echo == \$f; head -c 3500 \$f; done'"
   crash 25 ;;
 esac
 true
