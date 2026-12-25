@@ -71,4 +71,4 @@ jobs:
         if: always()
         run: |
           grep -h -A14 "both versus boards" app/build/test-results/testDebugUnitTest/*PaintedTilesTest.xml || true
-          echo PNGSTART; base64 -w 4000 /tmp/previews/picture_styles.png; echo PNGEND
+          echo PNGSTART; base64 -w 4000 /tmp/previews/painted_styles.png; echo PNGEND
