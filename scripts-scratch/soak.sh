@@ -1,13 +1,16 @@
 #!/bin/bash
 # Scratch: boot an emulator and play every mode, printing any crash.
 P=com.oiuy.tetromino
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
+adb version || exit 1
 A=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/avdmanager | sort -V | tail -n 1)
 echo no | "$A" create avd -n t -k "system-images;android-35;google_apis;x86_64" -d pixel_6 --force > /dev/null
 "$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > /tmp/emu.log 2>&1 &
-adb wait-for-device
+timeout 120 adb wait-for-device
 for i in $(seq 120); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done
 adb shell wm size 720x1560; adb shell wm density 300
 adb shell settings put global hide_error_dialogs 1
+adb devices; tail -5 /tmp/emu.log; [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ] || exit 1
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 crash() { adb logcat -d -v brief | grep -E "AndroidRuntime|DEBUG  |ANR in|SOAK|lowmemory|libc.*Fatal" | tail -n ${1:-60}; }
