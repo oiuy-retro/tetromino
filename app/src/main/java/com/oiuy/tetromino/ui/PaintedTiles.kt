@@ -121,6 +121,9 @@ private fun DrawScope.paintTile(style: TileStyle, topLeft: Offset, cell: Float, 
         TileStyle.JEWEL -> b.jewel(slot)
         TileStyle.JELLY -> b.greyJelly()
         TileStyle.DICE -> b.dice(slot)
+        TileStyle.LED_MARQUEE -> b.ledMarquee(slot)
+        TileStyle.PINBALL -> b.pinball(slot)
+        TileStyle.ARCADE_STEEL -> b.arcadeSteel(slot)
         else -> error("$style is not a painted style")
     }
 }
@@ -173,6 +176,8 @@ private class Pen(val scope: DrawScope, val origin: Offset, val cell: Float) {
     fun down(c: List<Color>): Brush = Brush.verticalGradient(c, startY = origin.y, endY = origin.y + cell)
 
     fun glow(x: Float, y: Float, r: Float, c: List<Color>): Brush = Brush.radialGradient(c, center = at(x, y), radius = r * cell)
+
+    fun diag(c: List<Color>): Brush = Brush.linearGradient(c, start = origin, end = at(1f, 1f))
 }
 
 // --- Jewel cuts ------------------------------------------------------------------------------
@@ -213,9 +218,7 @@ private fun Pen.jewel(slot: Int) {
     val base = rich(slot)
     val p = JewelOutlines[if (grey) 7 else slot]
     val n = p.size / 2
-    // Dark beveled setting so adjacent cells separate cleanly and empty holes pop out.
-    round(.02f, .02f, .96f, .96f, .11f, base.darker(if (grey) .78f else .76f))
-    frame(.02f, .02f, .96f, .96f, .11f, .04f, base.darker(if (grey) .52f else .40f))
+    // No setting behind the gem: it sits straight on the board, and its own outline keeps it apart from its neighbours.
 
     val cx = .5f
     val cy = when (slot) {
@@ -482,5 +485,130 @@ private fun Pen.dice(slot: Int) {
         val y = .25f + w * .225f
         dot(x + .012f, y + .02f, r, if (dark) base.lighter(.6f) else base.darker(.45f))
         dot(x, y, r, pip)
+    }
+}
+
+// --- LED marquee -----------------------------------------------------------------------------
+
+/**
+ * Arcade marquee sign: a dark charcoal housing holding a 3 by 3 cluster of bright glowing
+ * circular LED bulbs in the piece's colour, each with a soft halo and a hot specular core.
+ */
+private fun Pen.ledMarquee(slot: Int) {
+    val grey = slot < 0
+    val base = if (grey) Color(0xFF9EA4B2) else rich(slot)
+    // Dark cabinet housing with a tinted bevelled rim and a clean outer gap.
+    round(.03f, .03f, .94f, .94f, .14f, if (grey) Color(0xFF1C1E26) else base.darker(.78f))
+    round(.06f, .06f, .88f, .88f, .11f, if (grey) Color(0xFF12141B) else base.darker(.82f))
+    frame(.03f, .03f, .94f, .94f, .14f, .04f, if (grey) Color(0xFF484D5C) else base.darker(.36f))
+    // Soft ambient backlight spilled across the housing interior.
+    round(
+        .06f, .06f, .88f, .88f, .10f,
+        glow(.5f, .5f, .64f, listOf(base.copy(alpha = if (grey) .26f else .56f), base.copy(alpha = if (grey) .06f else .14f))),
+    )
+    // 3 by 3 grid of glowing circular LED bulbs.
+    val coords = floatArrayOf(.225f, .50f, .775f)
+    for (cy in coords) for (cx in coords) {
+        // Outer halo
+        dot(
+            cx, cy, .17f,
+            glow(cx, cy, .17f, listOf(base.lighter(.22f).copy(alpha = if (grey) .50f else .88f), Color.Transparent)),
+        )
+        // Lit bulb lens
+        dot(
+            cx, cy, .122f,
+            glow(cx - .02f, cy - .02f, .13f, listOf(base.lighter(if (grey) .55f else .52f), base, base.darker(.18f))),
+        )
+        // Hot bright centre glint
+        dot(cx - .022f, cy - .022f, .038f, base.lighter(.82f).copy(alpha = if (grey) .75f else .95f))
+    }
+}
+
+// --- Pinball chrome --------------------------------------------------------------------------
+
+/**
+ * Shiny chrome-rimmed arcade bumper and translucent backlit pinball plastic dome: a reflective
+ * silver bezel around a glowing curved lens with a hot specular arc and star glint.
+ */
+private fun Pen.pinball(slot: Int) {
+    val grey = slot < 0
+    val base = if (grey) Color(0xFF8E94A2) else rich(slot)
+    // Subtle dark drop-ring so adjacent chrome bumpers never fuse.
+    dot(.5f, .5f, .475f, Color(0xFF0A0B12))
+    // Metallic silver chrome bezel with multi-stop diagonal reflection and subtle coloured bounce.
+    val tint = if (grey) 0f else .38f
+    dot(
+        .5f, .5f, .472f,
+        diag(
+            listOf(Color(0xFFF6F9FF), Color(0xFFB4BDCB), Color(0xFF4F5766), Color(0xFFE6ECF5), Color(0xFF3E4554))
+                .map { lerp(it, base, tint) },
+        ),
+    )
+    // Coloured bounce on the inner bevel + dark socket shadow.
+    ring(.5f, .5f, .435f, .028f, base.lighter(.25f).copy(alpha = if (grey) .35f else .80f))
+    dot(.5f, .5f, .424f, base.darker(.45f))
+    // Translucent backlit dome lens.
+    dot(
+        .5f, .5f, .420f,
+        glow(.45f, .43f, .44f, listOf(base.lighter(if (grey) .45f else .30f), base.lighter(.10f), base, base.darker(.24f))),
+    )
+    // Internal concentric diffuser ring (classic pinball plastic lens detail).
+    ring(.5f, .5f, .25f, .020f, base.lighter(.70f).copy(alpha = if (grey) .22f else .40f))
+    // Curved upper-left specular arc.
+    val arc = path { p ->
+        val a = p(.22f, .43f); val b = p(.22f, .21f); val c = p(.46f, .19f)
+        val d = p(.34f, .25f); val e = p(.29f, .40f)
+        moveTo(a.x, a.y); quadraticTo(b.x, b.y, c.x, c.y); quadraticTo(d.x, d.y, e.x, e.y); close()
+    }
+    fill(arc, Color.White.copy(alpha = if (grey) .55f else .76f))
+    dot(.54f, .22f, .032f, Color.White.copy(alpha = if (grey) .5f else .88f))
+    // Lower-right rim bounce light.
+    val rim = path { p ->
+        val a = p(.76f, .56f); val b = p(.76f, .76f); val c = p(.54f, .78f)
+        val d = p(.68f, .72f); val e = p(.71f, .58f)
+        moveTo(a.x, a.y); quadraticTo(b.x, b.y, c.x, c.y); quadraticTo(d.x, d.y, e.x, e.y); close()
+    }
+    fill(rim, base.lighter(.70f).copy(alpha = if (grey) .35f else .60f))
+}
+
+// --- Arcade steel ----------------------------------------------------------------------------
+
+/**
+ * Heavy late-1990s speed-stacker cabinet block: a thick gunmetal bevelled steel frame with four
+ * corner bolts surrounding a vivid recessed glowing coloured core plate.
+ */
+private fun Pen.arcadeSteel(slot: Int) {
+    val grey = slot < 0
+    val base = if (grey) Color(0xFF8C92A0) else rich(slot)
+    // Outer dark seam + gunmetal steel body with subtle coloured bounce from the lit core.
+    val tint = if (grey) 0f else .42f
+    round(.025f, .025f, .95f, .95f, .10f, Color(0xFF141720))
+    round(
+        .04f, .04f, .92f, .92f, .09f,
+        diag(listOf(Color(0xFFA2AAB8), Color(0xFF606776), Color(0xFF3E4452), Color(0xFF262A35)).map { lerp(it, base, tint) }),
+    )
+    // Crisp metallic outer edge highlight (top/left) and dark bevel (bottom/right).
+    frame(.04f, .04f, .92f, .92f, .09f, .026f, lerp(Color(0xFFCFD6E2), base, tint).copy(alpha = .50f))
+    // Recessed dark groove + coloured bounce on the inner steel lip.
+    round(.125f, .125f, .75f, .75f, .06f, Color(0xFF10131B))
+    frame(.115f, .115f, .77f, .77f, .065f, .024f, base.copy(alpha = if (grey) .30f else .68f))
+    // Vivid backlit recessed core plate.
+    round(
+        .145f, .145f, .71f, .71f, .05f,
+        diag(listOf(base.lighter(if (grey) .42f else .28f), base, base.darker(.18f))),
+    )
+    // Inner glowing highlight rim on the core plate.
+    frame(.155f, .155f, .69f, .69f, .045f, .026f, base.lighter(.65f).copy(alpha = if (grey) .45f else .78f))
+    // Diagonal glass sheen slashing across the core plate.
+    val sheen = path { p ->
+        val a = p(.18f, .52f); val b = p(.52f, .18f); val c = p(.64f, .18f); val d = p(.18f, .64f)
+        moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(c.x, c.y); lineTo(d.x, d.y); close()
+    }
+    fill(sheen, Color.White.copy(alpha = if (grey) .22f else .34f))
+    // Four corner bolts on the gunmetal frame.
+    val bolts = arrayOf(.095f to .095f, .905f to .095f, .095f to .905f, .905f to .905f)
+    for ((bx, by) in bolts) {
+        dot(bx, by, .038f, Color(0xFF1A1E28))
+        dot(bx - .006f, by - .006f, .024f, Color(0xFFD0D7E4))
     }
 }

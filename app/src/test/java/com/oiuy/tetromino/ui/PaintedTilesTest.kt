@@ -36,7 +36,7 @@ import kotlin.math.abs
 @Config(sdk = [28])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PaintedTilesTest {
-    private val styles = listOf(TileStyle.JEWEL, TileStyle.JELLY, TileStyle.DICE)
+    private val styles = listOf(TileStyle.JEWEL, TileStyle.JELLY, TileStyle.DICE, TileStyle.LED_MARQUEE, TileStyle.PINBALL, TileStyle.ARCADE_STEEL, TileStyle.COIN_OP, TileStyle.PLATFORM_16)
     private val colors = PieceType.entries.map { Color(it.argb) }
     private val field = Color(0xFF1A1A26)
 

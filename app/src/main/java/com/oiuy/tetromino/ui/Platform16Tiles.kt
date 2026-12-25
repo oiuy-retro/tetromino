@@ -1,13 +1,17 @@
 package com.oiuy.tetromino.ui
 
 /**
- * 16 by 16 pixel-art blocks in the chunky style of 1990s 16-bit platformers: a crisp 1-pixel
- * dark border around every tile, warm 4-shade ramps, bright top-left pixel glints, and a
- * distinct original block motif for each piece. Built once and cached in [TileTextures].
+ * 16 by 16 pixel-art blocks in the chunky style of 1990s 16-bit platformers.
+ * Each tile uses the stepped, slightly rounded silhouette of that era: a 1-pixel
+ * near-black outline, a creamy top-left highlight, a saturated midtone, and a
+ * deep shadow along the bottom and right. Every piece has its own original motif.
+ * Corners are left clear so neighbouring blocks stay separate. Built once and
+ * cached in [TileTextures].
  */
 internal object Platform16Tiles {
     const val SIZE = 16
-    private val OUTLINE = Px.rgb(0x141018)
+    private val OUTLINE = Px.rgb(0x100C14)
+    private const val CLEAR = 0
 
     fun pixels(slot: Int): IntArray = when (slot) {
         0 -> redBoltedPlate()
@@ -20,32 +24,67 @@ internal object Platform16Tiles {
         else -> greySpentBlock()
     }
 
-    private fun canvas(): IntArray = IntArray(SIZE * SIZE) { OUTLINE }
+    private fun canvas(): IntArray = IntArray(SIZE * SIZE) { CLEAR }
 
     private fun IntArray.set(x: Int, y: Int, col: Int) {
         if (x in 0 until SIZE && y in 0 until SIZE) this[y * SIZE + x] = col
     }
 
-    private fun IntArray.fillRect(x0: Int, y0: Int, x1: Int, y1: Int, col: Int) {
-        for (y in y0..y1) for (x in x0..x1) set(x, y, col)
+    private fun IntArray.get(x: Int, y: Int): Int =
+        if (x in 0 until SIZE && y in 0 until SIZE) this[y * SIZE + x] else CLEAR
+
+    /** How far the stepped corner is cut in on this row. */
+    private fun cut(y: Int): Int = when (y) {
+        0, 1, 14, 15 -> 2
+        2, 3, 12, 13 -> 1
+        else -> 0
     }
 
-    /** Standard 1-pixel outer border + 1-pixel bevel inside (1..14). */
-    private fun IntArray.bevelFrame(hi: Int, mid: Int, sh: Int, deep: Int) {
-        fillRect(1, 1, 14, 14, mid)
-        // Top and left highlight
-        for (i in 1..14) { set(i, 1, hi); set(1, i, hi) }
-        // Bottom and right shadow
-        for (i in 1..14) { set(i, 14, deep); set(14, i, deep) }
-        for (i in 2..13) { set(i, 13, sh); set(13, i, sh) }
-        // Crisp corner pixel glint
-        set(1, 1, Px.mix(hi, Px.rgb(0xFFFFFF), 0.55f))
+    private fun inside(x: Int, y: Int): Boolean {
+        if (x !in 0 until SIZE || y !in 0 until SIZE) return false
+        val c = cut(y)
+        return x >= c && x <= SIZE - 1 - c
     }
 
-    /** Four small 2x2 pixel rivets inset from the corners. */
-    private fun IntArray.cornerRivets(light: Int, dark: Int) {
-        val pts = arrayOf(3 to 3, 11 to 3, 3 to 11, 11 to 11)
-        for ((rx, ry) in pts) {
+    private fun IntArray.isOutline(x: Int, y: Int): Boolean = get(x, y) == OUTLINE
+
+    /** Paint the stepped silhouette and its 1-pixel outline. Interior stays clear until filled. */
+    private fun IntArray.silhouette() {
+        for (y in 0 until SIZE) for (x in 0 until SIZE) {
+            if (!inside(x, y)) continue
+            val edge = !inside(x + 1, y) || !inside(x - 1, y) || !inside(x, y + 1) || !inside(x, y - 1)
+            if (edge) set(x, y, OUTLINE)
+        }
+    }
+
+    private fun IntArray.unfilled(x: Int, y: Int): Boolean =
+        inside(x, y) && get(x, y) == CLEAR
+
+    /** Creamy top-left light, saturated middle, deep bottom-right shade. */
+    private fun IntArray.bevel(hi: Int, mid: Int, sh: Int, deep: Int, cream: Int) {
+        for (y in 0 until SIZE) for (x in 0 until SIZE) {
+            if (!unfilled(x, y)) continue
+            val top = y <= 3
+            val left = x <= 3
+            val bot = y >= 12
+            val right = x >= 12
+            set(
+                x, y,
+                when {
+                    (top || left) && !(bot || right) -> hi
+                    bot || right -> if (y >= 13 || x >= 13) deep else sh
+                    else -> mid
+                },
+            )
+        }
+        for ((x, y) in arrayOf(3 to 2, 2 to 3, 3 to 3, 4 to 2, 2 to 4)) {
+            if (inside(x, y) && !isOutline(x, y)) set(x, y, cream)
+        }
+    }
+
+    /** Four small corner studs. */
+    private fun IntArray.cornerStuds(light: Int, dark: Int) {
+        for ((rx, ry) in arrayOf(3 to 3, 11 to 3, 3 to 11, 11 to 11)) {
             set(rx, ry, light)
             set(rx + 1, ry, dark)
             set(rx, ry + 1, dark)
@@ -53,182 +92,161 @@ internal object Platform16Tiles {
         }
     }
 
-    // 0 (Z, red): bolted crimson metal plate with recessed inner square.
-    private fun redBoltedPlate(): IntArray {
+    private fun framed(hi: Int, mid: Int, sh: Int, deep: Int, cream: Int): IntArray {
         val out = canvas()
-        val hi = Px.rgb(0xFF7B7B)
-        val mid = Px.rgb(0xDF2838)
-        val sh = Px.rgb(0xA61424)
-        val deep = Px.rgb(0x6E0A16)
-        out.bevelFrame(hi, mid, sh, deep)
-        // Recessed inner frame
+        out.silhouette()
+        out.bevel(Px.rgb(hi), Px.rgb(mid), Px.rgb(sh), Px.rgb(deep), Px.rgb(cream))
+        return out
+    }
+
+    // 0 (Z, red): bolted crimson plate with a small recessed centre.
+    private fun redBoltedPlate(): IntArray {
+        val hi = Px.rgb(0xFF8A78)
+        val sh = Px.rgb(0xA01424)
+        val deep = Px.rgb(0x6A0A16)
+        val out = framed(0xFF8A78, 0xE02838, 0xA01424, 0x6A0A16, 0xFFE0D0)
+        out.cornerStuds(Px.rgb(0xFFD0C4), Px.rgb(0x7A1018))
+        for (i in 6..9) {
+            out.set(i, 6, deep); out.set(6, i, deep)
+            out.set(i, 9, hi); out.set(9, i, hi)
+        }
+        out.set(7, 7, sh); out.set(8, 7, sh); out.set(7, 8, sh); out.set(8, 8, sh)
+        return out
+    }
+
+    // 1 (L, orange): staggered warm masonry.
+    private fun amberBricks(): IntArray {
+        val out = canvas()
+        out.silhouette()
+        val mortar = Px.rgb(0x5A2408)
+        val hi = Px.rgb(0xFFD089)
+        val mid = Px.rgb(0xF07818)
+        val sh = Px.rgb(0xB84808)
+        val cream = Px.rgb(0xFFE8B0)
+        for (y in 0 until SIZE) for (x in 0 until SIZE) {
+            if (out.unfilled(x, y)) out.set(x, y, mortar)
+        }
+        data class Band(val y0: Int, val y1: Int, val cuts: IntArray?)
+        val bands = arrayOf(
+            Band(1, 4, intArrayOf(8)),
+            Band(5, 5, null),
+            Band(6, 9, intArrayOf(5, 11)),
+            Band(10, 10, null),
+            Band(11, 14, intArrayOf(8)),
+        )
+        for (band in bands) {
+            val cuts = band.cuts ?: continue
+            var xs = 1
+            val ends = cuts + 15
+            for (cutX in ends) {
+                val x1 = cutX - 1
+                if (x1 >= xs) {
+                    for (y in band.y0..band.y1) for (x in xs..x1) {
+                        if (!inside(x, y) || out.isOutline(x, y)) continue
+                        var col = mid
+                        if (y == band.y0) col = hi
+                        if (y == band.y1) col = sh
+                        if (x == xs && y != band.y1) col = hi
+                        if (x == x1) col = sh
+                        out.set(x, y, col)
+                    }
+                    if (inside(xs, band.y0) && !out.isOutline(xs, band.y0)) out.set(xs, band.y0, cream)
+                }
+                xs = cutX + 1
+            }
+        }
+        return out
+    }
+
+    // 2 (O, yellow): golden block with corner studs and a diagonal shine.
+    private fun goldenShineBlock(): IntArray {
+        val out = framed(0xFFE56A, 0xF0B410, 0xC07808, 0x7A4804, 0xFFF8D0)
+        out.cornerStuds(Px.rgb(0xFFF6C8), Px.rgb(0x8A5206))
+        val gleam = Px.rgb(0xFFFBE0)
+        val hi = Px.rgb(0xFFE56A)
+        for (k in 0..5) {
+            out.set(5 + k, 9 - k, hi)
+            out.set(6 + k, 9 - k, gleam)
+        }
+        return out
+    }
+
+    // 3 (S, green): emerald block with a raised inner cushion.
+    private fun emeraldMossBlock(): IntArray {
+        val hi = Px.rgb(0x8CFF62)
+        val mid = Px.rgb(0x22C43A)
+        val sh = Px.rgb(0x128028)
+        val gleam = Px.rgb(0xE4FFC8)
+        val out = framed(0x8CFF62, 0x22C43A, 0x128028, 0x084816, 0xE4FFC8)
+        for (y in 5..10) for (x in 5..10) out.set(x, y, mid)
+        for (i in 5..10) {
+            out.set(i, 5, hi); out.set(5, i, hi)
+            out.set(i, 10, sh); out.set(10, i, sh)
+        }
+        out.set(6, 6, gleam); out.set(7, 6, gleam); out.set(6, 7, gleam)
+        return out
+    }
+
+    // 4 (I, cyan): icy crystal block with diagonal glass sheen.
+    private fun cyanIceBlock(): IntArray {
+        val out = framed(0xB8FBFF, 0x2AD4F0, 0x0E8CB4, 0x085878, 0xF4FFFF)
+        val hi = Px.rgb(0xB8FBFF)
+        val gleam = Px.rgb(0xF4FFFF)
+        for (k in 0..7) {
+            out.set(3 + k, 11 - k, hi)
+            if (k in 1..6) out.set(4 + k, 11 - k, gleam)
+        }
+        for (k in 0..3) out.set(4 + k, 6 - k, gleam)
+        return out
+    }
+
+    // 5 (J, blue): cobalt block with a chiselled recessed panel.
+    private fun cobaltFortressBlock(): IntArray {
+        val hi = Px.rgb(0x8CB4FF)
+        val mid = Px.rgb(0x2A62F0)
+        val sh = Px.rgb(0x1838B0)
+        val deep = Px.rgb(0x0C2068)
+        val out = framed(0x8CB4FF, 0x2A62F0, 0x1838B0, 0x0C2068, 0xE0ECFF)
+        for (y in 5..10) for (x in 5..10) out.set(x, y, sh)
         for (i in 5..10) {
             out.set(i, 5, deep); out.set(5, i, deep)
             out.set(i, 10, hi); out.set(10, i, hi)
         }
-        out.fillRect(6, 6, 9, 9, sh)
-        out.set(6, 6, mid); out.set(7, 6, mid); out.set(6, 7, mid)
-        out.cornerRivets(Px.rgb(0xFFB8B8), deep)
+        for (y in 6..9) for (x in 6..9) out.set(x, y, mid)
+        out.set(6, 6, hi); out.set(7, 6, hi)
         return out
     }
 
-    // 1 (L, orange): staggered warm masonry bricks.
-    private fun amberBricks(): IntArray {
-        val out = canvas()
-        val hi = Px.rgb(0xFFC46B)
-        val mid = Px.rgb(0xE87618)
-        val sh = Px.rgb(0xB34B0A)
-        val mortar = Px.rgb(0x4A1D06)
-        out.fillRect(1, 1, 14, 14, mortar)
-        // 3 brick courses inside 1..14: y=1..4, 6..9, 11..14
-        val courses = arrayOf(1..4, 6..9, 11..14)
-        val splits = arrayOf(intArrayOf(7), intArrayOf(4, 11), intArrayOf(8))
-        for ((rowIdx, yr) in courses.withIndex()) {
-            val cuts = splits[rowIdx]
-            var xStart = 1
-            val ends = cuts + 15
-            for (cut in ends) {
-                val xEnd = cut - 1
-                if (xEnd >= xStart) {
-                    out.fillRect(xStart, yr.first, xEnd, yr.last, mid)
-                    for (x in xStart..xEnd) {
-                        out.set(x, yr.first, hi)
-                        out.set(x, yr.last, sh)
-                    }
-                    for (y in yr) {
-                        out.set(xStart, y, hi)
-                        out.set(xEnd, y, sh)
-                    }
-                    out.set(xStart, yr.first, Px.rgb(0xFFE6A8))
-                }
-                xStart = cut + 1
-            }
-        }
-        return out
-    }
-
-    // 2 (O, yellow): golden beveled prize block with corner studs and diagonal shine.
-    private fun goldenShineBlock(): IntArray {
-        val out = canvas()
-        val gleam = Px.rgb(0xFFFBE0)
-        val hi = Px.rgb(0xFFF066)
-        val mid = Px.rgb(0xF5B818)
-        val sh = Px.rgb(0xC27B08)
-        val deep = Px.rgb(0x7A4604)
-        out.bevelFrame(hi, mid, sh, deep)
-        // Inner golden panel
-        out.fillRect(3, 3, 12, 12, mid)
-        for (i in 3..12) { out.set(i, 3, hi); out.set(3, i, hi); out.set(i, 12, sh); out.set(12, i, sh) }
-        // Diagonal pixel shine band across the center
-        for (k in 0..5) {
-            out.set(4 + k, 9 - k, hi)
-            out.set(5 + k, 9 - k, gleam)
-            out.set(6 + k, 9 - k, hi)
-        }
-        out.cornerRivets(gleam, deep)
-        return out
-    }
-
-    // 3 (S, green): lush emerald rounded stone/moss block.
-    private fun emeraldMossBlock(): IntArray {
-        val out = canvas()
-        val gleam = Px.rgb(0xC8FF9E)
-        val hi = Px.rgb(0x6EEB52)
-        val mid = Px.rgb(0x28B83C)
-        val sh = Px.rgb(0x167D28)
-        val deep = Px.rgb(0x0B4A18)
-        out.bevelFrame(hi, mid, sh, deep)
-        // Rounded inner cushion with stepped highlight
-        out.fillRect(3, 3, 12, 12, mid)
-        for (i in 4..11) { out.set(i, 3, hi); out.set(3, i, hi); out.set(i, 12, sh); out.set(12, i, sh) }
-        out.set(4, 4, gleam); out.set(5, 4, gleam); out.set(4, 5, gleam)
-        // Textured mossy pixel accents
-        val darkSpots = arrayOf(6 to 9, 9 to 7, 10 to 10, 7 to 11, 11 to 6)
-        for ((x, y) in darkSpots) out.set(x, y, sh)
-        val lightSpots = arrayOf(6 to 6, 8 to 5, 5 to 8)
-        for ((x, y) in lightSpots) out.set(x, y, hi)
-        return out
-    }
-
-    // 4 (I, cyan): crisp icy crystal block with diagonal glass sheen.
-    private fun cyanIceBlock(): IntArray {
-        val out = canvas()
-        val gleam = Px.rgb(0xECFFFF)
-        val hi = Px.rgb(0x78F8FF)
-        val mid = Px.rgb(0x1CCCE8)
-        val sh = Px.rgb(0x0D8BB0)
-        val deep = Px.rgb(0x084F70)
-        out.bevelFrame(hi, mid, sh, deep)
-        // Diagonal ice-glass reflections
-        for (k in 0..8) {
-            out.set(3 + k, 11 - k, hi)
-            if (k in 1..6) out.set(4 + k, 11 - k, gleam)
-        }
-        for (k in 0..4) {
-            out.set(3 + k, 6 - k, gleam)
-        }
-        // Corner sparkles
-        out.set(3, 3, gleam); out.set(12, 12, hi)
-        return out
-    }
-
-    // 5 (J, blue): chiseled cobalt fortress block with thick raised frame.
-    private fun cobaltFortressBlock(): IntArray {
-        val out = canvas()
-        val hi = Px.rgb(0x82AAFF)
-        val mid = Px.rgb(0x2D64F0)
-        val sh = Px.rgb(0x193DB0)
-        val deep = Px.rgb(0x0D206B)
-        out.bevelFrame(hi, mid, sh, deep)
-        // Thick chiseled inner recess (4..11)
-        out.fillRect(4, 4, 11, 11, sh)
-        for (i in 4..11) {
-            out.set(i, 4, deep); out.set(4, i, deep)
-            out.set(i, 11, hi); out.set(11, i, hi)
-        }
-        out.fillRect(5, 5, 10, 10, mid)
-        out.set(5, 5, hi); out.set(6, 5, hi); out.set(5, 6, hi)
-        out.set(10, 10, deep); out.set(9, 10, sh); out.set(10, 9, sh)
-        // Corner bevel notches
-        out.set(2, 2, hi); out.set(13, 2, sh); out.set(2, 13, sh); out.set(13, 13, deep)
-        return out
-    }
-
-    // 6 (T, purple): amethyst ribbed bounce block with 3 horizontal rounded bars.
+    // 6 (T, purple): amethyst block with three horizontal ribs.
     private fun amethystRibbedBlock(): IntArray {
         val out = canvas()
-        val gleam = Px.rgb(0xF0C8FF)
-        val hi = Px.rgb(0xCC78FF)
-        val mid = Px.rgb(0x9438E6)
-        val sh = Px.rgb(0x631AA8)
-        val deep = Px.rgb(0x3B0C6E)
-        out.fillRect(1, 1, 14, 14, deep)
-        // Three rounded horizontal ribs: y=1..4, 6..9, 11..14
-        val ribs = arrayOf(1, 6, 11)
-        for (y0 in ribs) {
-            for (x in 1..14) {
-                out.set(x, y0, hi)
-                out.set(x, y0 + 1, mid)
-                out.set(x, y0 + 2, mid)
-                out.set(x, y0 + 3, sh)
+        out.silhouette()
+        val deep = Px.rgb(0x3A0C6A)
+        val hi = Px.rgb(0xD888FF)
+        val mid = Px.rgb(0x9A3CE8)
+        val sh = Px.rgb(0x6418A8)
+        val gleam = Px.rgb(0xF6D8FF)
+        for (y in 0 until SIZE) for (x in 0 until SIZE) {
+            if (out.unfilled(x, y)) out.set(x, y, deep)
+        }
+        for ((y0, y1) in arrayOf(1 to 4, 6 to 9, 11 to 14)) {
+            for (y in y0..y1) for (x in 1..14) {
+                if (!inside(x, y) || out.isOutline(x, y)) continue
+                out.set(x, y, if (y == y0) hi else if (y == y1) sh else mid)
             }
-            // Bright gleam near left of each rib, dark cap on right
-            out.set(2, y0, gleam); out.set(3, y0, gleam); out.set(4, y0, gleam)
-            out.set(1, y0 + 1, hi); out.set(1, y0 + 2, hi)
-            out.set(14, y0, sh); out.set(14, y0 + 1, sh); out.set(14, y0 + 2, deep); out.set(14, y0 + 3, deep)
+            for (x in 2..5) {
+                if (inside(x, y0) && !out.isOutline(x, y0)) out.set(x, y0, gleam)
+            }
         }
         return out
     }
 
-    // Grey (-1): spent slate-grey stone/metal block with 4 rivets.
+    // Grey: spent slate block with corner studs and a short crack.
     private fun greySpentBlock(): IntArray {
-        val out = canvas()
-        val hi = Px.rgb(0xA6AAB4)
-        val mid = Px.rgb(0x747882)
-        val sh = Px.rgb(0x50545E)
-        val deep = Px.rgb(0x32353D)
-        out.bevelFrame(hi, mid, sh, deep)
-        out.cornerRivets(Px.rgb(0xC2C6D0), deep)
+        val out = framed(0xC4C8D0, 0x8A8E98, 0x5C606A, 0x3A3D46, 0xF0F2F6)
+        out.cornerStuds(Px.rgb(0xE4E6EC), Px.rgb(0x3A3D46))
+        val crack = Px.rgb(0x3A3D46)
+        out.set(6, 7, crack); out.set(7, 8, crack); out.set(8, 8, crack); out.set(9, 9, crack)
         return out
     }
 }

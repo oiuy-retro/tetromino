@@ -129,6 +129,14 @@ object BackgroundThemes {
         BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.CIRCLE), 350f, 150f, 0.5f),
         // 16-bit world: chunky squares and stars in bright sky blues and golds.
         BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.STAR, ShapeKind.CIRCLE), 195f, 165f, 0.6f),
+        // LED marquee: bright circles and sparkles in vivid arcade neons.
+        BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.SPARKLE), 320f, 140f, 0.65f),
+        // Pinball chrome: stars, circles and diamonds in silver-blue and magenta.
+        BackgroundTheme(listOf(ShapeKind.STAR, ShapeKind.CIRCLE, ShapeKind.DIAMOND), 260f, 130f, 0.6f),
+        // Arcade steel: sharp octagons, bars and crosses in cool steel blues.
+        BackgroundTheme(listOf(ShapeKind.OCTAGON, ShapeKind.BAR, ShapeKind.CROSS), 200f, 70f, 0.45f),
+        // Coin-op '88: chunky squares, triangles and bars in warm cabinet primaries.
+        BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.TRIANGLE, ShapeKind.BAR), 10f, 190f, 0.55f),
         // Modern: a mix of everything.
         BackgroundTheme(ShapeKind.entries.toList(), 0f, 360f, 0.35f),
     )
