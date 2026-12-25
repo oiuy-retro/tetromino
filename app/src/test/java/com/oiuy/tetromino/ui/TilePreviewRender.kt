@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import com.oiuy.tetromino.game.Cell
 import com.oiuy.tetromino.game.PieceType
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -128,5 +129,42 @@ class TilePreviewRender {
             sc.drawBitmap(b, Rect(0, 0, w, h), Rect(x, y, x + tw, y + th), paint)
         }
         save(sheet, File(out, "all.png"))
+        savePictureStyles(File(out, "picture_styles.png"))
+    }
+
+    /** The picture styles on one labelled sheet: every piece, then a stack with garbage and a landing shadow. */
+    private fun savePictureStyles(file: File) {
+        val styles = TileStyle.entries.filter { it >= TileStyle.JEWEL && it != TileStyle.MODERN }
+        val stack = listOf(
+            "..ggg.....", "...g......", "..........", "L........J", "L.......IJ", "LL.ZZ..TJJ",
+            "OO..ZZTTIL", "OOSS.OOTIL", "SSS.IOOILL", "SGGGIGGGGG", "GGG.GGGGGG",
+        ).map { it.toCharArray() }
+        val tw = 960; val th = 312
+        val bmp = render(2 * tw, (styles.size + 1) / 2 * th) {
+            drawRect(Color(0xFF0E0E16))
+            styles.forEachIndexed { k, style ->
+                val x0 = (k % 2) * tw + 20f; val y0 = (k / 2) * th + 50f
+                PieceType.entries.forEachIndexed { i, p -> drawTile(style, Offset(x0 + (i % 4) * 116f, y0 + (i / 4) * 124f), 108f, Color(p.argb)) }
+                val board = Array(stack.size) { y -> Array(10) { x -> PieceType.entries.firstOrNull { it.name[0] == stack[stack.size - 1 - y][x] } } }
+                val cell = 22f
+                val bx = x0 + 490f
+                drawRect(Color(0xFF1A1A26), Offset(bx, y0), Size(cell * 10, cell * board.size))
+                for (y in board.indices) for (x in 0 until 10) {
+                    val at = Offset(bx + x * cell, y0 + (board.size - 1 - y) * cell)
+                    board[y][x]?.let { drawTile(style, at, cell, Color(it.argb), joins = boardJoins(board, x, y)) }
+                    if (stack[stack.size - 1 - y][x] == 'g') drawTile(style, at, cell, Color(PieceType.T.argb), ghost = true)
+                }
+                // Whole pieces at the size of the falling one, and tiny ones as on the CPU's board.
+                PieceType.PLAYABLE.forEachIndexed { i, p ->
+                    val cells = p.states[0].map { (c, r) -> Cell(c, -r) }
+                    for ((big, ox, oy) in listOf(Triple(22f, 735f + (i % 2) * 92f, (i / 2) * 50f), Triple(12f, 735f + (i % 4) * 50f, 200f + (i / 4) * 26f))) {
+                        if (big == 22f && i == 6) continue
+                        for (c in cells) drawTile(style, Offset(x0 + ox + c.x * big * .98f, y0 + oy - c.y * big * .98f), big * .98f, Color(p.argb), joins = pieceJoins(cells, c))
+                    }
+                }
+            }
+        }
+        styles.forEachIndexed { k, style -> label(bmp, style.label, (k % 2) * tw + 20f, (k / 2) * th + 36f, 26f) }
+        save(bmp, file)
     }
 }
