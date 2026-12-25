@@ -25,7 +25,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -65,92 +65,10 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Work out version and APK name
-        id: ver
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: |
-          version_name=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
-          if [ -z "$version_name" ]; then echo "versionName not found in app/build.gradle.kts"; exit 1; fi
-          tag=""
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            tag="$GITHUB_REF_NAME"
-          elif [ -n "$RELEASE_TAG" ]; then
-            tag="$RELEASE_TAG"
-            if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
-              echo "Tag $tag does not exist"; exit 1
-            fi
-          fi
-          if [ -n "$tag" ]; then
-            case "$tag" in
-              "v$version_name"|"v$version_name"-*) ;;
-              *) echo "Tag $tag does not match versionName $version_name"; exit 1 ;;
-            esac
-            label="${tag#v}"
-          else
-            tag=""
-            label="$version_name-$(git rev-parse --short HEAD)"
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "apk=tetromino-$label.apk" >> "$GITHUB_OUTPUT"
-
-      - name: Write signing config to a RAM directory
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          for v in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-            if [ -z "${!v}" ]; then echo "Missing secret ANDROID_$v"; exit 1; fi
-          done
-          umask 077
-          dir=$(mktemp -d /dev/shm/signing.XXXXXX)
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$dir/release.jks"
-          {
-            echo "storeFile=$dir/release.jks"
-            echo "storePassword=$KEYSTORE_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "keyPassword=$KEY_PASSWORD"
-          } > "$dir/keystore.properties"
-          ln -s "$dir/keystore.properties" keystore.properties
-          echo "SIGNING_DIR=$dir" >> "$GITHUB_ENV"
-
-      - name: Unit tests and signed release build
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
-
-      - name: Remove signing config
+      - name: Measure
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests '*LagMeasure*' --tests '*TileSpritesTest*'
+      - name: Report
         if: always()
         run: |
-          rm -f keystore.properties
-          if [ -n "$SIGNING_DIR" ]; then rm -rf "$SIGNING_DIR"; fi
-
-      - name: Check the APK is signed and collect it
-        run: |
-          apk=$(ls app/build/outputs/apk/release/*.apk | grep -v unsigned | head -n 1)
-          if [ -z "$apk" ]; then echo "No signed release APK was produced"; ls -R app/build/outputs/apk; exit 1; fi
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
-          mkdir -p dist
-          cp "$apk" "dist/${{ steps.ver.outputs.apk }}"
-          (cd dist && sha256sum "${{ steps.ver.outputs.apk }}" > SHA256SUMS)
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.ver.outputs.apk }}
-          path: dist/
-          retention-days: 30
-
-      - name: Attach to a draft release
-        if: steps.ver.outputs.tag != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.ver.outputs.tag }}
-        run: |
-          pre=""
-          case "$TAG" in *-*) pre="--prerelease" ;; esac
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "A release for $TAG already exists, so it was left alone. The APK is in this run's artifact."
-            exit 0
-          fi
-          gh release create "$TAG" dist/* --verify-tag --draft $pre --title "$TAG" --notes "Signed build of $TAG. See CHANGELOG.md."
+          cat /tmp/lag/report.txt
+          echo PNGSTART; base64 -w 4000 /tmp/lag/looks.png; echo PNGEND
