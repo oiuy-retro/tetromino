@@ -676,7 +676,7 @@ private fun Pen.wave(y: Float) = path { p ->
 
 /** Quilt squares: a different printed cloth for each piece, with a running stitch around the edge. */
 private fun Pen.patchwork(slot: Int) {
-    val base = lerp(rich(slot), Color(0xFF8A6A50), .1f)
+    val base = lerp(rich(slot), Color(0xFF8A6A50), .06f)
     val pale = lerp(base, Cream, .78f)
     val dark = base.darker(.35f)
     round(.015f, .015f, .97f, .97f, .1f, dark.darker(.25f))
@@ -686,9 +686,9 @@ private fun Pen.patchwork(slot: Int) {
         when (slot) {
             0 -> for (i in 0..3) for (j in 0..3) if ((i + j) % 2 == 0) dot(.2f + i * .2f, .2f + j * .2f, .075f, pale) // spots
             1 -> { // gingham
-                for (i in 0..2) { rect(.14f + i * .28f, 0f, .14f, 1f, pale.copy(alpha = .5f)); rect(0f, .14f + i * .28f, 1f, .14f, pale.copy(alpha = .5f)) }
+                for (i in 0..2) { rect(.14f + i * .28f, 0f, .14f, 1f, pale.copy(alpha = .32f)); rect(0f, .14f + i * .28f, 1f, .14f, pale.copy(alpha = .32f)) }
             }
-            2 -> for (k in -2..5) line(k * .25f, 1.05f, k * .25f + .55f, -.05f, .085f, if (k % 2 == 0) pale else Color(0xFFD98A1C), StrokeCap.Butt) // stripes
+            2 -> for (k in -2..5) line(k * .25f, 1.05f, k * .25f + .55f, -.05f, .085f, if (k % 2 == 0) pale else Color(0xFFC08F12), StrokeCap.Butt) // stripes
             3 -> { // argyle
                 fill(poly(.5f, .06f, .78f, .5f, .5f, .94f, .22f, .5f), pale.copy(alpha = .85f))
                 for (d in floatArrayOf(-.5f, .5f)) { fill(poly(.5f + d, .06f, .78f + d, .5f, .5f + d, .94f, .22f + d, .5f), dark.copy(alpha = .8f)) }
