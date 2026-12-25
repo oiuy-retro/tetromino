@@ -29,8 +29,9 @@ class RotationAssist(
         style: AssistStyle = AssistStyle.BALANCED,
     ) : this(level.profile, scoreAttack, random, style)
 
+    // The assist judges the player's own board only, as it always has (no awareness of the match).
     private val brain = AiBrain(
-        profile.copy(usesHold = false, usesSoftDrop = false),
+        profile.copy(usesHold = false, usesSoftDrop = false, awareness = 0.0),
         scoreAttack,
         random,
         style,
