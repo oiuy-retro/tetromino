@@ -129,21 +129,21 @@ class TilePreviewRender {
             sc.drawBitmap(b, Rect(0, 0, w, h), Rect(x, y, x + tw, y + th), paint)
         }
         save(sheet, File(out, "all.png"))
-        savePictureStyles(File(out, "picture_styles.png"))
+        savePaintedStyles(File(out, "painted_styles.png"))
     }
 
-    /** The picture styles on one labelled sheet: every piece, then a stack with garbage and a landing shadow. */
-    private fun savePictureStyles(file: File) {
-        val styles = TileStyle.entries.filter { it >= TileStyle.JEWEL && it != TileStyle.MODERN }
+    /** The painted styles (see PaintedTiles.kt) on one labelled sheet: every piece, then a stack with garbage and a landing shadow. */
+    private fun savePaintedStyles(file: File) {
+        val styles = listOf(TileStyle.JEWEL, TileStyle.JELLY, TileStyle.DICE)
         val stack = listOf(
             "..ggg.....", "...g......", "..........", "L........J", "L.......IJ", "LL.ZZ..TJJ",
             "OO..ZZTTIL", "OOSS.OOTIL", "SSS.IOOILL", "SGGGIGGGGG", "GGG.GGGGGG",
         ).map { it.toCharArray() }
         val tw = 960; val th = 312
-        val bmp = render(2 * tw, (styles.size + 1) / 2 * th) {
+        val bmp = render(tw, styles.size * th) {
             drawRect(Color(0xFF0E0E16))
             styles.forEachIndexed { k, style ->
-                val x0 = (k % 2) * tw + 20f; val y0 = (k / 2) * th + 50f
+                val x0 = 20f; val y0 = k * th + 50f
                 PieceType.entries.forEachIndexed { i, p -> drawTile(style, Offset(x0 + (i % 4) * 116f, y0 + (i / 4) * 124f), 108f, Color(p.argb)) }
                 val board = Array(stack.size) { y -> Array(10) { x -> PieceType.entries.firstOrNull { it.name[0] == stack[stack.size - 1 - y][x] } } }
                 val cell = 22f
@@ -158,13 +158,12 @@ class TilePreviewRender {
                 PieceType.PLAYABLE.forEachIndexed { i, p ->
                     val cells = p.states[0].map { (c, r) -> Cell(c, -r) }
                     for ((big, ox, oy) in listOf(Triple(22f, 735f + (i % 2) * 92f, (i / 2) * 50f), Triple(12f, 735f + (i % 4) * 50f, 200f + (i / 4) * 26f))) {
-                        if (big == 22f && i == 6) continue
                         for (c in cells) drawTile(style, Offset(x0 + ox + c.x * big * .98f, y0 + oy - c.y * big * .98f), big * .98f, Color(p.argb), joins = pieceJoins(cells, c))
                     }
                 }
             }
         }
-        styles.forEachIndexed { k, style -> label(bmp, style.label, (k % 2) * tw + 20f, (k / 2) * th + 36f, 26f) }
+        styles.forEachIndexed { k, style -> label(bmp, style.label, 20f, k * th + 36f, 26f) }
         save(bmp, file)
     }
 }
