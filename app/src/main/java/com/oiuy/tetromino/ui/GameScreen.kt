@@ -491,18 +491,8 @@ private fun SurgeGauge(game: Game, frame: Long, layout: GameLayout) {
     val labelH = cell * 1.05f
     val ready = game.canSurge
     val running = game.isSurging
-    val meter = game.surgeMeter.toFloat()
-    val full = !running && meter >= 1f - 1e-6f
-    val label = when {
-        running -> "${kotlin.math.ceil(game.surgeTimeLeft).toInt()}s"
-        full -> "GO"
-        else -> "${(meter * 100f).toInt()}%"
-    }
-    val tint = when {
-        running -> SurgeGlow
-        ready -> SurgeGold
-        else -> Color(0xFF8A8A98)
-    }
+    val label = surgeLabel(game)
+    val tint = surgeTint(game)
     // Whole gutter strip around the gauge is the tap target.
     val hitX = 0f
     val hitW = maxOf(gutter, x + w + 2f)
@@ -540,50 +530,81 @@ private fun SurgeGauge(game: Game, frame: Long, layout: GameLayout) {
     }
     Canvas(Modifier.pxBounds(LayoutRect(x, top, w, h))) {
         frame
-        val t = surgeClock()
-        val r = CornerRadius(size.width * 0.3f, size.width * 0.3f)
-        val pad = 3f
-        drawRoundRect(Color(0xE0101018), cornerRadius = r)
-        val innerH = size.height - 2 * pad
-        val fillH = innerH * meter.coerceIn(0f, 1f)
-        val fillTop = pad + innerH - fillH
-        if (fillH > 0.5f) {
-            val brush = if (full) {
-                // Full: the background's rainbow climbs through the gauge.
-                val shift = ((t * 0.6) % 1.0).toFloat()
-                Brush.verticalGradient(
-                    List(9) { i -> surgeRainbowAt(i / 8f + shift) },
-                    startY = pad, endY = pad + innerH,
-                )
-            } else {
-                Brush.verticalGradient(listOf(tint.copy(alpha = 0.95f), lerp(tint, Color.White, 0.25f)), startY = fillTop, endY = pad + innerH)
-            }
-            drawRoundRect(
-                brush,
-                topLeft = Offset(pad, fillTop),
-                size = Size(size.width - 2 * pad, fillH),
-                cornerRadius = CornerRadius(r.x * 0.8f, r.y * 0.8f),
-            )
-            // A bright line on the surface of the fill.
-            drawLine(Color.White.copy(alpha = 0.7f), Offset(pad + 2f, fillTop), Offset(size.width - pad - 2f, fillTop), 2f)
-        }
-        // Ticks at each quarter; the first, the least a surge needs, is longer and brighter.
-        for (q in 1..3) {
-            val y = pad + innerH * (1f - q / 4f)
-            val reach = if (q == 1) size.width * 0.42f else size.width * 0.22f
-            val c = if (q == 1) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.35f)
-            drawLine(c, Offset(0f, y), Offset(reach, y), if (q == 1) 2.5f else 1.5f)
-            drawLine(c, Offset(size.width - reach, y), Offset(size.width, y), if (q == 1) 2.5f else 1.5f)
-        }
-        // Outline: pulses when a full meter is waiting to be used.
-        val pulse = if (full) 0.5f + 0.5f * kotlin.math.sin(t * 6.0).toFloat() else 0f
-        val edge = when {
-            full -> lerp(SurgeGold, Color.White, pulse)
-            ready || running -> tint
-            else -> Color(0xFF4A4A58)
-        }
-        drawRoundRect(edge, cornerRadius = r, style = Stroke(if (full) 3f + 2f * pulse else 2.5f))
+        drawSurgeMeter(game)
     }
+}
+
+/** The surge meter's text: seconds left while a surge runs, GO when full, else its percentage. */
+internal fun surgeLabel(game: Game): String {
+    val meter = game.surgeMeter.toFloat()
+    return when {
+        game.isSurging -> "${kotlin.math.ceil(game.surgeTimeLeft).toInt()}s"
+        meter >= 1f - 1e-6f -> "GO"
+        else -> "${(meter * 100f).toInt()}%"
+    }
+}
+
+/** Cyan while a surge runs, gold once one can start, grey before that. */
+internal fun surgeTint(game: Game): Color = when {
+    game.isSurging -> SurgeGlow
+    game.canSurge -> SurgeGold
+    else -> Color(0xFF8A8A98)
+}
+
+/**
+ * The surge meter's gauge for [game], filling this draw area from the bottom. [line] scales its
+ * outline and padding, so the CPU's smaller copy in Versus CPU keeps the same proportions.
+ */
+internal fun DrawScope.drawSurgeMeter(game: Game, line: Float = 1f) {
+    val running = game.isSurging
+    val ready = game.canSurge
+    val meter = game.surgeMeter.toFloat()
+    val full = !running && meter >= 1f - 1e-6f
+    val tint = surgeTint(game)
+    val t = surgeClock()
+    val r = CornerRadius(size.width * 0.3f, size.width * 0.3f)
+    val pad = 3f * line
+    drawRoundRect(Color(0xE0101018), cornerRadius = r)
+    val innerH = size.height - 2 * pad
+    val fillH = innerH * meter.coerceIn(0f, 1f)
+    val fillTop = pad + innerH - fillH
+    if (fillH > 0.5f) {
+        val brush = if (full) {
+            // Full: the background's rainbow climbs through the gauge.
+            val shift = ((t * 0.6) % 1.0).toFloat()
+            Brush.verticalGradient(
+                List(9) { i -> surgeRainbowAt(i / 8f + shift) },
+                startY = pad, endY = pad + innerH,
+            )
+        } else {
+            Brush.verticalGradient(listOf(tint.copy(alpha = 0.95f), lerp(tint, Color.White, 0.25f)), startY = fillTop, endY = pad + innerH)
+        }
+        drawRoundRect(
+            brush,
+            topLeft = Offset(pad, fillTop),
+            size = Size(size.width - 2 * pad, fillH),
+            cornerRadius = CornerRadius(r.x * 0.8f, r.y * 0.8f),
+        )
+        // A bright line on the surface of the fill.
+        drawLine(Color.White.copy(alpha = 0.7f), Offset(pad + 2f * line, fillTop), Offset(size.width - pad - 2f * line, fillTop), 2f * line)
+    }
+    // Ticks at each quarter; the first, the least a surge needs, is longer and brighter.
+    for (q in 1..3) {
+        val y = pad + innerH * (1f - q / 4f)
+        val reach = if (q == 1) size.width * 0.42f else size.width * 0.22f
+        val c = if (q == 1) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.35f)
+        val width = (if (q == 1) 2.5f else 1.5f) * line
+        drawLine(c, Offset(0f, y), Offset(reach, y), width)
+        drawLine(c, Offset(size.width - reach, y), Offset(size.width, y), width)
+    }
+    // Outline: pulses when a full meter is waiting to be used.
+    val pulse = if (full) 0.5f + 0.5f * kotlin.math.sin(t * 6.0).toFloat() else 0f
+    val edge = when {
+        full -> lerp(SurgeGold, Color.White, pulse)
+        ready || running -> tint
+        else -> Color(0xFF4A4A58)
+    }
+    drawRoundRect(edge, cornerRadius = r, style = Stroke((if (full) 3f + 2f * pulse else 2.5f) * line))
 }
 
 /** Rainbow of the background's clear wave, as a loop: [phase] 0..1 goes once round it. */
