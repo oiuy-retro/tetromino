@@ -66,9 +66,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Measure
-        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests '*LagMeasure*' --tests '*TileSpritesTest*'
+        run: TILE_PREVIEW_DIR=/tmp/previews ./gradlew --no-daemon :app:testDebugUnitTest --tests '*PaintedTilesTest*' --tests '*TilePreviewRender*' --tests '*TileStyleTest*'
       - name: Report
         if: always()
         run: |
-          cat /tmp/lag/report.txt
-          echo PNGSTART; base64 -w 4000 /tmp/lag/looks.png; echo PNGEND
+          grep -h -A14 "both versus boards" app/build/test-results/testDebugUnitTest/*PaintedTilesTest.xml || true
+          echo PNGSTART; base64 -w 4000 /tmp/previews/picture_styles.png; echo PNGEND
