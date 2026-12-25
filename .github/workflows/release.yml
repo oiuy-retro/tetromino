@@ -28,12 +28,8 @@ jobs:
           "$sm" --install "$platform" "build-tools;36.0.0" "platform-tools" > /dev/null
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit tests
-        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests '*PlayDrawTest*' --continue || (python3 -c "
-          import glob,re
-          for f in glob.glob('app/build/test-results/**/*.xml',recursive=True):
-              s=open(f).read()
-              for m in re.finditer(r'<testcase name=\"([^\"]+)\"[^>]*>\s*<failure message=\"([^\"]*)\"[^>]*>(.{0,1500})',s,re.S): print('FAILED',m.group(1),m.group(3),sep='\n')
-          "; exit 1)
+        run: |
+          ./gradlew --no-daemon :app:testDebugUnitTest --tests '*PlayDrawTest*' --continue || { python3 scripts-scratch/fails.py; exit 1; }
   device:
     runs-on: ubuntu-latest
     timeout-minutes: 60
