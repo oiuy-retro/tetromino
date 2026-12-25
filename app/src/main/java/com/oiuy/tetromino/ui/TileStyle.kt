@@ -1,14 +1,22 @@
 package com.oiuy.tetromino.ui
 
+import android.graphics.Bitmap
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.lerp
 
 /**
@@ -18,11 +26,11 @@ import androidx.compose.ui.graphics.lerp
  * general look, not copies of any one game's art, and no style uses a game's name.
  */
 enum class TileStyle(val label: String) {
-    /** Green phosphor monitor: one colour, each piece its own brightness, glowing edge. */
+    /** Green phosphor monitor: filled blocks, each piece its own brightness and surface shading. */
     PHOSPHOR("Phosphor"),
     /** 1984 text terminal: each block is "[]" in a chunky character-ROM font, with scanlines. */
     TERMINAL("Terminal"),
-    /** Vector display: dark blocks with bright glowing outlines. */
+    /** Vector display: filled blocks in bright neon colours with a glowing frame and bloom. */
     VECTOR("Vector neon"),
     /** Teletext: each block is a mosaic of six chunky sub-blocks. */
     TELETEXT("Teletext"),
@@ -41,7 +49,7 @@ enum class TileStyle(val label: String) {
     POCKET("Pocket green"),
     /** Toy brick: solid plastic block with one round stud on top. */
     TOY_BRICK("Toy brick"),
-    /** Handheld LCD: olive greys with an inset square. */
+    /** Handheld LCD: olive dot-matrix tiles, a different shading for each piece, light gaps. */
     LCD("Handheld LCD"),
     /** Early 3D: each block is a little cube with a lit top and a shaded side. */
     CUBE("Isometric cube"),
@@ -145,19 +153,8 @@ fun DrawScope.drawTile(style: TileStyle, topLeft: Offset, cell: Float, color: Co
     val inset = Offset(1f, 1f)
     val s = Size(cell - 2f, cell - 2f)
     when (style) {
-        TileStyle.PHOSPHOR -> {
-            val tone = lerp(Color.Black, Phosphor, monoLevel(color))
-            drawRect(tone.copy(alpha = 0.35f * a), topLeft + inset, s)
-            drawRect(tone.copy(alpha = a), topLeft + inset * 2f, Size(cell - 4f, cell - 4f), style = Stroke((cell * 0.09f).coerceAtLeast(1.5f)))
-            // Scanline.
-            drawRect(Color.Black.copy(alpha = 0.35f * a), topLeft + Offset(1f, cell * 0.5f), Size(cell - 2f, (cell * 0.06f).coerceAtLeast(1f)))
-        }
-        TileStyle.VECTOR -> {
-            val w = (cell * 0.08f).coerceAtLeast(1.5f)
-            drawRect(color.copy(alpha = 0.12f * a), topLeft + inset, s)
-            drawRect(color.copy(alpha = 0.3f * a), topLeft + inset * 2f, Size(cell - 4f, cell - 4f), style = Stroke(w * 2.6f))
-            drawRect(lerp(color, Color.White, 0.45f).copy(alpha = a), topLeft + inset * 2f, Size(cell - 4f, cell - 4f), style = Stroke(w))
-        }
+        TileStyle.PHOSPHOR -> drawPhosphor(topLeft, cell, color)
+        TileStyle.VECTOR -> drawVectorNeon(topLeft, cell, color)
         TileStyle.BEVEL -> {
             val b = (cell * 0.16f).coerceAtLeast(2f)
             val x0 = topLeft.x + 1f; val y0 = topLeft.y + 1f
@@ -180,13 +177,7 @@ fun DrawScope.drawTile(style: TileStyle, topLeft: Offset, cell: Float, color: Co
             drawRect(Color.White.copy(alpha = 0.6f * a), topLeft + Offset(px * 2, px * 3), Size(px, px))
             drawRect(lerp(color, Color.Black, 0.4f).copy(alpha = a), topLeft + Offset(px, cell - 2 * px), Size(cell - 2 * px, px))
         }
-        TileStyle.LCD -> {
-            val tone = lerp(LcdLight, LcdDark, monoLevel(color))
-            val m = cell * 0.08f
-            drawRect(tone.copy(alpha = a), topLeft + inset, s)
-            drawRect(LcdLight.copy(alpha = 0.55f * a), topLeft + Offset(m + 1f, m + 1f), Size(cell - 2 * m - 2f, cell - 2 * m - 2f), style = Stroke((cell * 0.06f).coerceAtLeast(1f)))
-            drawRect(tone.copy(alpha = a), topLeft + Offset(cell * 0.32f, cell * 0.32f), Size(cell * 0.36f, cell * 0.36f))
-        }
+        TileStyle.LCD -> drawLcd(topLeft, cell, color)
         TileStyle.GLOSS -> {
             val r = CornerRadius(cell * 0.2f, cell * 0.2f)
             drawRoundRect(
@@ -370,6 +361,235 @@ fun DrawScope.drawTile(style: TileStyle, topLeft: Offset, cell: Float, color: Co
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Readable Phosphor, Vector neon and Handheld LCD.
+// Blocks are filled, so an empty cell boxed in on all sides is plainly empty, and each cell is
+// inset so neighbouring blocks are separated by a gap. No piece uses a symbol: pieces differ by
+// brightness, colour or a surface shading that covers the whole block.
+// ---------------------------------------------------------------------------------------------
+
+/** Piece slot 0..6 (Z, L, O, S, I, J, T by hue), or -1 for grey blocks such as garbage. */
+private fun slotOf(c: Color): Int = hueBin(c)
+
+private fun DrawScope.bevelEdges(x: Float, y: Float, s: Float, b: Float, light: Color, dark: Color) {
+    drawRect(light, Offset(x, y), Size(s, b))
+    drawRect(light, Offset(x, y), Size(b, s))
+    drawRect(dark, Offset(x, y + s - b), Size(s, b))
+    drawRect(dark, Offset(x + s - b, y), Size(b, s))
+}
+
+private fun DrawScope.horizontalLines(x: Float, y: Float, s: Float, col: Color, step: Float, lw: Float) {
+    var yy = y
+    while (yy < y + s) {
+        drawRect(col, Offset(x, yy), Size(s, lw.coerceAtMost(y + s - yy)))
+        yy += step
+    }
+}
+
+private fun DrawScope.verticalLines(x: Float, y: Float, s: Float, col: Color, step: Float, lw: Float) {
+    var xx = x + step / 2f
+    while (xx < x + s) {
+        drawRect(col, Offset(xx, y), Size(lw, s))
+        xx += step
+    }
+}
+
+/** Diagonal hatch of "/" lines, clipped to the block. */
+private fun DrawScope.diagonalHatch(x: Float, y: Float, s: Float, col: Color, step: Float, lw: Float) {
+    clipRect(x, y, x + s, y + s) {
+        var k = -s
+        while (k < s + s) {
+            drawLine(col, Offset(x + k, y + s), Offset(x + k + s, y), strokeWidth = lw)
+            k += step
+        }
+    }
+}
+
+private fun DrawScope.checkerShade(x: Float, y: Float, s: Float, col: Color, n: Int) {
+    val q = s / n
+    for (i in 0 until n) for (j in 0 until n) {
+        if ((i + j) % 2 == 0) drawRect(col, Offset(x + i * q, y + j * q), Size(q, q))
+    }
+}
+
+private fun DrawScope.ditherShade(x: Float, y: Float, s: Float, col: Color, px: Float) {
+    var row = 0
+    var yy = y
+    while (yy < y + s) {
+        var xx = x + if (row % 2 == 1) px else 0f
+        while (xx < x + s) {
+            drawRect(col, Offset(xx, yy), Size(px.coerceAtMost(x + s - xx), px.coerceAtMost(y + s - yy)))
+            xx += 2 * px
+        }
+        yy += px
+        row++
+    }
+}
+
+/**
+ * Soft outer bloom, as a small blurred sprite made once per colour and reused, so drawing a
+ * glowing block costs one scaled image draw. The sprite covers the block plus its padding.
+ */
+private object BloomSprites {
+    private const val N = 64 // block size in sprite pixels
+    private val cache = HashMap<String, Pair<ImageBitmap, Float>>()
+
+    /** Returns the sprite and its padding as a fraction of the block size. */
+    fun get(color: Color, insetFrac: Float, radiusFrac: Float, strength: Float, passes: Int): Pair<ImageBitmap, Float> {
+        val rgb = (android.graphics.Color.rgb(color.red, color.green, color.blue)) and 0xFFFFFF
+        val key = "$rgb/$insetFrac/$radiusFrac/$strength/$passes"
+        return cache.getOrPut(key) { make(rgb, insetFrac, radiusFrac, strength, passes) }
+    }
+
+    private fun make(rgb: Int, insetFrac: Float, radiusFrac: Float, strength: Float, passes: Int): Pair<ImageBitmap, Float> {
+        // Work in units of the whole cell: the block is (1 - 2*inset) of the cell.
+        val block = 1f - 2f * insetFrac
+        val radius = radiusFrac / block * N
+        val pad = (radius * 3f).toInt() + 2
+        val size = N + 2 * pad
+        val px = IntArray(size * size)
+        val a0 = (255 * strength).toInt().coerceIn(0, 255)
+        for (y in pad until pad + N) for (x in pad until pad + N) px[y * size + x] = (a0 shl 24) or rgb
+        var cur = FloatArray(size * size) { ((px[it] ushr 24) and 0xFF).toFloat() }
+        // Three box blurs approximate a Gaussian; repeat for stronger bloom.
+        val r = radius.toInt().coerceAtLeast(1)
+        repeat(3 * passes) { pass ->
+            val tmp = FloatArray(size * size)
+            val horizontal = pass % 2 == 0
+            for (y in 0 until size) for (x in 0 until size) {
+                var sum = 0f
+                var n = 0
+                for (d in -r..r) {
+                    val xx = if (horizontal) x + d else x
+                    val yy = if (horizontal) y else y + d
+                    if (xx in 0 until size && yy in 0 until size) { sum += cur[yy * size + xx]; n++ }
+                }
+                tmp[y * size + x] = sum / n
+            }
+            cur = tmp
+        }
+        for (i in px.indices) px[i] = (cur[i].toInt().coerceIn(0, 255) shl 24) or rgb
+        val bmp = Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888).asImageBitmap()
+        return bmp to pad.toFloat() / N
+    }
+}
+
+private fun DrawScope.drawBloom(topLeft: Offset, cell: Float, insetFrac: Float, color: Color, radiusFrac: Float, strength: Float, passes: Int, alpha: Float) {
+    val (img, padFrac) = BloomSprites.get(color, insetFrac, radiusFrac, strength, passes)
+    val block = cell * (1f - 2f * insetFrac)
+    val pad = block * padFrac
+    val x0 = topLeft.x + cell * insetFrac - pad
+    val y0 = topLeft.y + cell * insetFrac - pad
+    val side = block + 2 * pad
+    drawImage(
+        img, IntOffset.Zero, IntSize(img.width, img.height),
+        IntOffset(x0.roundToInt(), y0.roundToInt()), IntSize(side.roundToInt().coerceAtLeast(1), side.roundToInt().coerceAtLeast(1)),
+        alpha = alpha, filterQuality = FilterQuality.Low,
+    )
+}
+
+private val PhosphorLevels = floatArrayOf(0.46f, 0.56f, 0.66f, 0.75f, 0.84f, 0.92f, 1.0f) // Z L O S I J T
+
+private fun DrawScope.drawPhosphor(topLeft: Offset, cell: Float, color: Color) {
+    val a = color.alpha
+    val slot = slotOf(color)
+    val level = if (slot < 0) 0.34f else PhosphorLevels[slot]
+    val tone = lerp(Color.Black, Phosphor, level)
+    val g = cell * 0.08f
+    val x0 = topLeft.x + g
+    val y0 = topLeft.y + g
+    val s = cell - 2 * g
+    drawBloom(topLeft, cell, 0.08f, tone, 0.05f, 0.4f, 1, a)
+    drawRect(tone.copy(alpha = a), Offset(x0, y0), Size(s, s))
+    val dark = lerp(tone, Color.Black, 0.62f).copy(alpha = 0.9f * a)
+    val light = lerp(tone, Color.White, 0.45f).copy(alpha = 0.8f * a)
+    when (slot) {
+        0 -> drawRect(lerp(tone, Color.White, 0.08f).copy(alpha = a), Offset(x0, y0), Size(s, s)) // solid bright
+        1 -> clipRect(x0, y0, x0 + s, y0 + s) { horizontalLines(x0, y0, s, dark, cell * 0.13f, cell * 0.045f) }
+        2 -> diagonalHatch(x0, y0, s, dark, cell * 0.16f, cell * 0.04f)
+        3 -> clipRect(x0, y0, x0 + s, y0 + s) { checkerShade(x0, y0, s, lerp(tone, Color.Black, 0.45f).copy(alpha = 0.75f * a), 6) }
+        4 -> bevelEdges(x0, y0, s, cell * 0.11f, Color.Black.copy(alpha = 0.45f * a), light) // recessed bevel
+        5 -> { // double-framed core
+            val w = (cell * 0.05f).coerceAtLeast(1.5f)
+            drawRect(dark, Offset(x0 + cell * 0.07f + w / 2, y0 + cell * 0.07f + w / 2), Size(s - cell * 0.14f - w, s - cell * 0.14f - w), style = Stroke(w))
+            drawRect(dark, Offset(x0 + cell * 0.19f + w / 2, y0 + cell * 0.19f + w / 2), Size(s - cell * 0.38f - w, s - cell * 0.38f - w), style = Stroke(w))
+            drawRect(lerp(tone, Color.White, 0.25f).copy(alpha = a), Offset(x0 + cell * 0.27f, y0 + cell * 0.27f), Size(s - cell * 0.54f, s - cell * 0.54f))
+        }
+        6 -> clipRect(x0, y0, x0 + s, y0 + s) { verticalLines(x0, y0, s, dark, cell * 0.15f, cell * 0.045f) }
+        else -> { // grey: dim plain fill with a thin dark edge
+            drawRect(Color.Black.copy(alpha = 0.35f * a), Offset(x0, y0), Size(s, s), style = Stroke((cell * 0.04f).coerceAtLeast(1f)))
+        }
+    }
+    // The line-clear flash and hard-drop glow lighten the colour: show that as a white wash.
+    val white = whiteness(color)
+    if (white > 0.01f) drawRect(Color.White.copy(alpha = white * a), Offset(x0, y0), Size(s, s))
+}
+
+private fun DrawScope.drawVectorNeon(topLeft: Offset, cell: Float, color: Color) {
+    val a = color.alpha
+    val grey = slotOf(color) < 0
+    val col = if (grey) Color(0xFF8A8A96) else color
+    val g = cell * 0.11f
+    val x0 = topLeft.x + g
+    val y0 = topLeft.y + g
+    val s = cell - 2 * g
+    drawBloom(topLeft, cell, 0.11f, col, 0.12f, 0.9f, 3, a)
+    drawRect(lerp(col, Color.White, 0.12f).copy(alpha = a), Offset(x0, y0), Size(s, s))
+    val fw = (cell * 0.07f).coerceAtLeast(2f)
+    drawRect(lerp(col, Color.White, 0.62f).copy(alpha = a), Offset(x0 + fw / 2, y0 + fw / 2), Size(s - fw, s - fw), style = Stroke(fw))
+}
+
+private val LcdGap = Color(0xFF8A9C5C)
+private val LcdDarkOlive = Color(0xFF4A5C2A)
+
+private fun DrawScope.drawLcd(topLeft: Offset, cell: Float, color: Color) {
+    val a = color.alpha
+    val slot = slotOf(color)
+    // Light olive gap: the whole cell is painted, the tile is inset.
+    drawRect(LcdGap.copy(alpha = a), topLeft, Size(cell, cell))
+    val g = cell * 0.08f
+    val x0 = topLeft.x + g
+    val y0 = topLeft.y + g
+    val s = cell - 2 * g
+    fun fill(c: Color) = drawRect(c.copy(alpha = a), Offset(x0, y0), Size(s, s))
+    when (slot) {
+        0 -> fill(Color(0xFF3E4E24)) // solid dark
+        1 -> { // light dither fill
+            fill(LcdDarkOlive)
+            clipRect(x0, y0, x0 + s, y0 + s) { ditherShade(x0, y0, s, Color(0xFFB4C67C).copy(alpha = a), (cell / 12f).coerceAtLeast(1.5f)) }
+        }
+        2 -> { // recessed bevel
+            fill(Color(0xFF6E8240))
+            bevelEdges(x0, y0, s, cell * 0.12f, Color(0xFF2A3618).copy(alpha = a), Color(0xFFB8CA80).copy(alpha = a))
+        }
+        3 -> { // double border tile
+            fill(Color(0xFFA3B56A))
+            val w = (cell * 0.06f).coerceAtLeast(1.5f)
+            drawRect(LcdDark.copy(alpha = a), Offset(x0 + cell * 0.06f + w / 2, y0 + cell * 0.06f + w / 2), Size(s - cell * 0.12f - w, s - cell * 0.12f - w), style = Stroke(w))
+            drawRect(LcdDark.copy(alpha = a), Offset(x0 + cell * 0.18f + w / 2, y0 + cell * 0.18f + w / 2), Size(s - cell * 0.36f - w, s - cell * 0.36f - w), style = Stroke(w))
+        }
+        4 -> { // fine hatch
+            fill(Color(0xFF93A85E))
+            diagonalHatch(x0, y0, s, LcdDark.copy(alpha = a), cell * 0.15f, cell * 0.045f)
+        }
+        5 -> { // medium solid
+            fill(Color(0xFF7C9050))
+            drawRect(LcdDark.copy(alpha = 0.7f * a), Offset(x0, y0), Size(s, s), style = Stroke((cell * 0.03f).coerceAtLeast(1f)))
+        }
+        6 -> { // dark core, light rim
+            fill(Color(0xFFA8BA70))
+            val b = cell * 0.16f
+            drawRect(Color(0xFF46582A).copy(alpha = a), Offset(x0 + b, y0 + b), Size(s - 2 * b, s - 2 * b))
+        }
+        else -> { // grey blocks: flat slate olive with a dark edge
+            fill(Color(0xFF5C6650))
+            drawRect(LcdDark.copy(alpha = 0.8f * a), Offset(x0, y0), Size(s, s), style = Stroke((cell * 0.04f).coerceAtLeast(1f)))
+        }
+    }
+    val white = whiteness(color)
+    if (white > 0.01f && slot >= 0) drawRect(Color.White.copy(alpha = white * 0.8f * a), Offset(x0, y0), Size(s, s))
+}
+
 /**
  * The landing shadow: each style's own outline, as before, made bright enough to see on
  * every board. The one-colour screens use their own tone at near full brightness.
@@ -378,18 +598,18 @@ private fun DrawScope.drawGhost(style: TileStyle, topLeft: Offset, cell: Float, 
     val a = color.alpha
     when (style) {
         TileStyle.PHOSPHOR -> {
-            val tone = lerp(Color.Black, Phosphor, maxOf(0.9f, monoLevel(color)))
-            val w = (cell * 0.08f).coerceAtLeast(2f)
-            drawRect(tone.copy(alpha = 0.16f * a), topLeft + Offset(2f, 2f), Size(cell - 4f, cell - 4f))
-            drawRect(tone.copy(alpha = a), topLeft + Offset(w / 2f + 2f, w / 2f + 2f), Size(cell - w - 4f, cell - w - 4f), style = Stroke(w))
+            val g = cell * 0.08f
+            val w = (cell * 0.055f).coerceAtLeast(2f)
+            drawRect(Phosphor.copy(alpha = 0.85f * a), topLeft + Offset(g, g), Size(cell - 2 * g, cell - 2 * g), style = Stroke(w))
         }
         TileStyle.VECTOR -> {
-            val w = (cell * 0.08f).coerceAtLeast(1.5f)
-            drawRect(lerp(color, Color.White, 0.3f).copy(alpha = 0.8f * a), topLeft + Offset(3f, 3f), Size(cell - 6f, cell - 6f), style = Stroke(w * 0.8f))
+            val g = cell * 0.10f
+            val w = (cell * 0.05f).coerceAtLeast(2f)
+            drawRect(lerp(color, Color.White, 0.35f).copy(alpha = 0.85f * a), topLeft + Offset(g, g), Size(cell - 2 * g, cell - 2 * g), style = Stroke(w))
         }
         TileStyle.LCD -> {
-            val tone = lerp(LcdLight, LcdDark, monoLevel(color))
-            drawRect(tone.copy(alpha = 0.85f * a), topLeft + Offset(2f, 2f), Size(cell - 4f, cell - 4f), style = Stroke((cell * 0.07f).coerceAtLeast(2f)))
+            val g = cell * 0.08f
+            drawRect(LcdLight.copy(alpha = 0.95f * a), topLeft + Offset(g, g), Size(cell - 2 * g, cell - 2 * g), style = Stroke((cell * 0.06f).coerceAtLeast(2f)))
         }
         TileStyle.POCKET -> {
             val w = (cell * 0.08f).coerceAtLeast(2f)
