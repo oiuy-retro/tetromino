@@ -52,9 +52,11 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Brush
+import com.oiuy.tetromino.game.Cell
 import com.oiuy.tetromino.game.ClearResult
 import com.oiuy.tetromino.game.Game
 import com.oiuy.tetromino.game.GameOverEffect
+import com.oiuy.tetromino.game.GameOverSection
 import com.oiuy.tetromino.game.GameState
 import com.oiuy.tetromino.game.HardDropEffect
 import com.oiuy.tetromino.ai.AiLevel
@@ -260,6 +262,7 @@ internal fun GameScaffold(
     // Every block drawn this frame uses this game's style for the current level.
     tileStyle = styles.styleFor(game.level)
     tileLevel = game.level
+    nextTileStyle = styles.styleFor(game.level + 1)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Far background first, so the playfield, previews and HUD draw over it.
         if (scene != null) BackgroundSceneCanvas(scene, frame, Modifier.fillMaxSize())
@@ -591,7 +594,10 @@ private fun PieceCircle(
             oy = center.y - h * cell / 2f
         }
         val color = if (dim) Color(0xFF6A6A74) else type.color()
-        for ((c, r) in cells) drawCell(Offset(ox + (c - minC) * cell, oy + (r - minR) * cell), cell, color)
+        val blocks = cells.map { (c, r) -> Cell(c, -r) }
+        for ((c, r) in cells) {
+            drawCell(Offset(ox + (c - minC) * cell, oy + (r - minR) * cell), cell, color, joins = pieceJoins(blocks, Cell(c, -r)))
+        }
     }
 }
 
@@ -792,8 +798,39 @@ private var tileStyle = TileStyle.MODERN
 /** Level for this frame, for styles whose palette changes with the level. */
 private var tileLevel = 1
 
-private fun DrawScope.drawCell(topLeft: Offset, cell: Float, color: Color, ghost: Boolean = false) {
-    drawTile(tileStyle, topLeft, cell, color, ghost, tileLevel)
+/** The next level's style, whose block pictures [warmUp] gets ready ahead of time. */
+private var nextTileStyle = TileStyle.MODERN
+private val warmUp = StyleWarmUp()
+
+private fun DrawScope.drawCell(topLeft: Offset, cell: Float, color: Color, ghost: Boolean = false, joins: Int = 0) {
+    drawTile(tileStyle, topLeft, cell, color, ghost, tileLevel, joins)
+}
+
+/** The [Joins] of a block for the sides where [same] finds the same piece. y grows upward. */
+private inline fun joinsWhere(x: Int, y: Int, same: (x: Int, y: Int) -> Boolean): Int =
+    (if (same(x - 1, y)) Joins.LEFT else 0) or (if (same(x + 1, y)) Joins.RIGHT else 0) or
+        (if (same(x, y + 1)) Joins.UP else 0) or (if (same(x, y - 1)) Joins.DOWN else 0)
+
+/** The [Joins] of the block at [x], [y] on [board] to blocks of the same type. */
+internal fun boardJoins(board: Array<Array<PieceType?>>, x: Int, y: Int): Int {
+    val type = board[y][x] ?: return 0
+    return joinsWhere(x, y) { ox, oy -> board.getOrNull(oy)?.getOrNull(ox) == type }
+}
+
+/** The [Joins] of [cell] to the other blocks of its piece, [cells]. */
+internal fun pieceJoins(cells: List<Cell>, cell: Cell): Int =
+    joinsWhere(cell.x, cell.y) { ox, oy -> cells.any { it.x == ox && it.y == oy } }
+
+/**
+ * The [Joins] of [cell] to blocks of the same type in its game-over section. [flipped] is for
+ * the win animation, whose sections are stored upside down.
+ */
+internal fun sectionJoins(section: GameOverSection, cell: Cell, flipped: Boolean = false): Int {
+    val type = section.typeAt(cell)
+    return joinsWhere(cell.x, cell.y) { ox, oy ->
+        val o = Cell(ox, if (flipped) 2 * cell.y - oy else oy)
+        o in section.cellSet && section.typeAt(o) == type
+    }
 }
 
 /** A block lit by the hard-drop ring: brighter as the ring passes. */
@@ -831,6 +868,7 @@ internal fun DrawScope.drawBoard(
     drawLeaving: Boolean = false,
 ) {
     val cell = size.width / Game.WIDTH
+    warmUp.step(this, nextTileStyle, tileLevel + 1, cell)
     // See-through, so the far background shows under the stack.
     drawRect(FieldTint)
     for (x in 1 until Game.WIDTH) drawLine(GridLine, Offset(x * cell, 0f), Offset(x * cell, size.height))
@@ -860,7 +898,7 @@ internal fun DrawScope.drawBoard(
                     val y = if (started) over.displayY(c, drop).toFloat() else over.boardY(c).toFloat()
                     if (y < Game.VISIBLE_HEIGHT && y + 1f > 0f) {
                         val color = drop.section.typeAt(c).color()
-                        drawCell(pos(c.x.toFloat(), y), cell, if (flash > 0f) lerp(color, Color.White, 0.55f * flash) else color)
+                        drawCell(pos(c.x.toFloat(), y), cell, if (flash > 0f) lerp(color, Color.White, 0.55f * flash) else color, joins = sectionJoins(drop.section, c, over.upward))
                     }
                 }
             }
@@ -873,13 +911,13 @@ internal fun DrawScope.drawBoard(
     if (sliding) {
         val shown = game.displayBoard()
         for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
-            shown[y][x]?.let { drawCell(pos(x, y), cell, it.color()) }
+            shown[y][x]?.let { drawCell(pos(x, y), cell, it.color(), joins = boardJoins(shown, x, y)) }
         }
         drawHardDropTrail(hard!!, cell, ::pos)
         for (c in hard.startCells) {
             val y = hard.visualY(c.y)
             if (y < Game.VISIBLE_HEIGHT && y + 1f > 0f) {
-                drawCell(pos(c.x.toFloat(), y.toFloat()), cell, hard.type.color())
+                drawCell(pos(c.x.toFloat(), y.toFloat()), cell, hard.type.color(), joins = pieceJoins(hard.startCells, c))
             }
         }
         return
@@ -889,7 +927,7 @@ internal fun DrawScope.drawBoard(
             val y = effect.visualY(block)
             if (y < Game.VISIBLE_HEIGHT && y + 1f > 0f) {
                 val g = ripple?.glow(block.x + 0.5, y + 0.5) ?: 0f
-                drawCell(pos(block.x.toFloat(), y.toFloat()), cell, litColor(block.type.color(), g))
+                drawCell(pos(block.x.toFloat(), y.toFloat()), cell, litColor(block.type.color(), g), joins = boardJoins(effect.frozenBoard, block.x, block.startY))
             }
         }
         if (hard != null) drawHardDropTrail(hard, cell, ::pos)
@@ -899,7 +937,7 @@ internal fun DrawScope.drawBoard(
     for (y in 0 until Game.VISIBLE_HEIGHT) for (x in 0 until Game.WIDTH) {
         shown[y][x]?.let {
             val g = ripple?.glow(x + 0.5, y + 0.5) ?: 0f
-            drawCell(pos(x, y), cell, litColor(it.color(), g))
+            drawCell(pos(x, y), cell, litColor(it.color(), g), joins = boardJoins(shown, x, y))
         }
     }
     if (hard != null) drawHardDropTrail(hard, cell, ::pos)
@@ -911,9 +949,10 @@ internal fun DrawScope.drawBoard(
     // Clip to the field so a cell easing out of the hidden rows does not draw above the board.
     val glide = game.graceGlide.toFloat()
     clipRect(0f, 0f, size.width, size.height) {
-        for (c in cur.cells()) {
+        val cells = cur.cells()
+        for (c in cells) {
             val y = c.y - glide
-            if (y < Game.VISIBLE_HEIGHT) drawCell(pos(c.x.toFloat(), y), cell, cur.type.color())
+            if (y < Game.VISIBLE_HEIGHT) drawCell(pos(c.x.toFloat(), y), cell, cur.type.color(), joins = pieceJoins(cells, c))
         }
     }
 }
@@ -970,7 +1009,7 @@ private fun DrawScope.drawFallingGameOver(effect: GameOverEffect, fieldOrigin: O
                 // Fully above the playfield (still in the hidden buffer) or off the canvas.
                 if (topLeft.y + cell <= clip.y || topLeft.y > size.height) continue
                 if (topLeft.x + cell < clip.x || topLeft.x > clip.right) continue
-                drawCell(topLeft, cell, color)
+                drawCell(topLeft, cell, color, joins = sectionJoins(drop.section, c, effect.upward))
             }
         }
     }
