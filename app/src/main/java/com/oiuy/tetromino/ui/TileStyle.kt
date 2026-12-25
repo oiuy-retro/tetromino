@@ -20,7 +20,7 @@ import androidx.compose.ui.graphics.lerp
 /**
  * How the blocks look. Each level brings the next style, a journey through the looks of
  * arcade, console and handheld screens over the decades, followed by a set of craft and
- * material looks and ten picture styles, ending on today's flat look. These are original takes on each era's
+ * material looks, ending on today's flat look. These are original takes on each era's
  * general look, not copies of any one game's art, and no style uses a game's name.
  */
 enum class TileStyle(val label: String) {
@@ -86,22 +86,8 @@ enum class TileStyle(val label: String) {
     JEWEL("Jewel cuts"),
     /** Jelly blobs: round, shiny jelly that joins up with neighbours of the same piece. */
     JELLY("Jelly blobs"),
-    /** Sweet shop: a different sweet for each piece, in a paper case. */
-    SWEETS("Sweet shop"),
-    /** Little planets: a small world for each piece, against the night sky. */
-    PLANETS("Little planets"),
-    /** Glazed tile: shiny fired tiles with a cream pattern for each piece. */
-    GLAZED("Glazed tile"),
-    /** Patchwork: quilt squares in a different printed cloth for each piece. */
-    PATCHWORK("Patchwork"),
-    /** Molten rock: dark plates over a glow in the piece's colour. */
-    MOLTEN("Molten rock"),
-    /** Comic dots: ink outlines, flat colour and a printed tone for each piece. */
-    COMIC("Comic dots"),
     /** Lucky dice: each piece has its own number of pips. */
     DICE("Lucky dice"),
-    /** Watercolour: uneven washes of paint on white paper. */
-    WATERCOLOUR("Watercolour"),
     /** Today's flat look (the original style). */
     MODERN("Modern"),
     ;
@@ -374,9 +360,7 @@ fun DrawScope.drawTile(style: TileStyle, topLeft: Offset, cell: Float, color: Co
             drawRect(lerp(color, Color.Black, 0.45f).copy(alpha = a), Offset(x0, y0 + body - edge), Size(body, edge))
             drawRect(lerp(color, Color.Black, 0.35f).copy(alpha = a), Offset(x0 + body - edge, y0), Size(edge, body))
         }
-        TileStyle.JEWEL, TileStyle.JELLY, TileStyle.SWEETS, TileStyle.PLANETS, TileStyle.GLAZED, TileStyle.PATCHWORK,
-        TileStyle.MOLTEN, TileStyle.COMIC, TileStyle.DICE, TileStyle.WATERCOLOUR,
-        -> drawPainted(style, topLeft, cell, color, joins)
+        TileStyle.JEWEL, TileStyle.JELLY, TileStyle.DICE -> drawPainted(style, topLeft, cell, color, joins)
         TileStyle.MODERN -> {
             drawRect(color, topLeft + inset, s)
             drawRect(Color.White.copy(alpha = 0.25f * a), topLeft + inset, Size(cell - 2f, cell * 0.18f))

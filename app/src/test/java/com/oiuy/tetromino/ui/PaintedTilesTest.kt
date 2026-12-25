@@ -1,5 +1,6 @@
 package com.oiuy.tetromino.ui
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Picture
 import androidx.compose.ui.geometry.Offset
@@ -13,6 +14,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import com.oiuy.tetromino.Settings
 import com.oiuy.tetromino.game.Cell
 import com.oiuy.tetromino.game.GameEvent
 import com.oiuy.tetromino.game.GameOverSection
@@ -22,21 +24,19 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
 import kotlin.math.abs
 
-/** The ten painted styles: cheap to draw on both versus boards, and every piece easy to tell from the others. */
+/** The painted styles: cheap to draw on both versus boards, and every piece easy to tell from the others. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PaintedTilesTest {
-    private val styles = listOf(
-        TileStyle.JEWEL, TileStyle.JELLY, TileStyle.SWEETS, TileStyle.PLANETS, TileStyle.GLAZED,
-        TileStyle.PATCHWORK, TileStyle.MOLTEN, TileStyle.COMIC, TileStyle.DICE, TileStyle.WATERCOLOUR,
-    )
+    private val styles = listOf(TileStyle.JEWEL, TileStyle.JELLY, TileStyle.DICE)
     private val colors = PieceType.entries.map { Color(it.argb) }
     private val field = Color(0xFF1A1A26)
 
@@ -252,5 +252,14 @@ class PaintedTilesTest {
             val y = (3 + cell / 2).toInt()
             for (x in (3 + cell * .5f).toInt()..(3 + cell * 1.5f).toInt()) assertEquals("$cell px, column $x", 255, bmp.getPixel(x, y) ushr 24)
         }
+    }
+
+    @Test fun aSavedStyleThatNoLongerExistsGoesBackToTheShuffle() {
+        val context = RuntimeEnvironment.getApplication()
+        val prefs = context.getSharedPreferences("tetromino", Context.MODE_PRIVATE)
+        prefs.edit().putString("tile_style", "WATERCOLOUR").commit()
+        assertNull(Settings(context).fixedTileStyle)
+        prefs.edit().putString("tile_style", "JELLY").commit()
+        assertEquals(TileStyle.JELLY, Settings(context).fixedTileStyle)
     }
 }

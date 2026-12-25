@@ -41,14 +41,14 @@ Every sound is synthesised by the app's own code (`app/src/main/java/com/oiuy/te
 
 ## Block styles
 
-Every level has its own block style and background, from a set of 37. By default the order is shuffled at the start of each game and stays the same for that game; Options > Block style can pick one style for every level instead. All styles are drawn by the app's own code as original takes on a look, with no art or names taken from other games. Each piece keeps its own colour or pattern in every style, and the landing shadow uses each style's own outline.
+Every level has its own block style and background, from a set of 30. By default the order is shuffled at the start of each game and stays the same for that game; Options > Block style can pick one style for every level instead. All styles are drawn by the app's own code as original takes on a look, with no art or names taken from other games. Each piece keeps its own colour or pattern in every style, and the landing shadow uses each style's own outline.
 
 - Screens and eras: Phosphor, Terminal (1984-style "[]" character blocks), Vector neon, Teletext, Arcade bevel, Raster CRT, 8-bit, Console 1989 (three 8 by 8 tile patterns with a palette that changes every level), Pocket green (the four greens of a 1989 handheld, a different pattern per piece), Toy brick, Handheld LCD, Isometric cube, Block world, 16-bit gloss, Arcade shine (late-90s arcade blocks with a hard rim and a glint) and Dual-screen gloss (rounded jelly blocks).
 - Block world gives each piece a crisp 16 by 16 pixel block from a blocky sandbox world: TNT (Z), oak planks (L), gold block (O), grass block (S), diamond ore (I), lapis block (J) and obsidian (T), with cobblestone for the greyed-out held piece. The pixels keep hard edges at every size.
 - Materials and crafts: Candy, Faceted gem, Marble, Glass, Wood grain, Circuit board, Stained glass, Knitted, Paper cutout and Holo foil.
-- Picture styles, where every piece has its own shape or pattern: Jewel cuts (a different gem cut per piece), Jelly blobs (round jelly that joins up with touching blocks of the same piece), Sweet shop, Little planets, Glazed tile, Patchwork, Molten rock, Comic dots, Lucky dice (a different number of pips per piece) and Watercolour. Garbage and the greyed-out held piece get a plain grey version. Last comes Modern (the flat look).
+- Every piece has its own shape as well as its own colour in Jewel cuts (a different gem cut per piece), Jelly blobs (round jelly that joins up with touching blocks of the same piece) and Lucky dice (a different number of pips per piece). Garbage and the greyed-out held piece get a plain grey version. Last comes Modern (the flat look).
 
-The pixel textures and the picture styles are made once and reused, so they cost nothing extra per frame. To render a preview image of every style for checking by eye, run `TILE_PREVIEW_DIR=/tmp/tile-previews ./gradlew testDebugUnitTest --tests '*TilePreviewRender*'`; it writes one PNG per style and a contact sheet, all.png, to that folder.
+The pixel textures and these three styles are made once and reused, so they cost nothing extra per frame. To render a preview image of every style for checking by eye, run `TILE_PREVIEW_DIR=/tmp/tile-previews ./gradlew testDebugUnitTest --tests '*TilePreviewRender*'`; it writes one PNG per style and a contact sheet, all.png, to that folder.
 
 ## Versus CPU
 

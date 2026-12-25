@@ -125,22 +125,8 @@ object BackgroundThemes {
         BackgroundTheme(listOf(ShapeKind.DIAMOND, ShapeKind.HEXAGON, ShapeKind.SPARKLE), 210f, 100f, 0.55f),
         // Jelly blobs: round bubbles in bright greens and aquas.
         BackgroundTheme(listOf(ShapeKind.CIRCLE), 90f, 110f, 0.6f),
-        // Sweet shop: round sweets and stars in pinks and peaches.
-        BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.STAR), 320f, 70f, 0.5f),
-        // Little planets: worlds and stars in night blues.
-        BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.SPARKLE, ShapeKind.STAR), 215f, 60f, 0.5f),
-        // Glazed tile: squares, diamonds and octagons in blues and terracotta.
-        BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.DIAMOND, ShapeKind.OCTAGON), 200f, 180f, 0.4f),
-        // Patchwork: squares, triangles and hexagons in soft cloth colours.
-        BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.TRIANGLE, ShapeKind.HEXAGON), 340f, 80f, 0.35f),
-        // Molten rock: jagged shapes in ember reds and oranges.
-        BackgroundTheme(listOf(ShapeKind.PENTAGON, ShapeKind.TRIANGLE, ShapeKind.DIAMOND), 0f, 40f, 0.65f),
-        // Comic dots: dots, stars and bursts in bold colours.
-        BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.STAR, ShapeKind.TRIANGLE), 0f, 360f, 0.65f),
         // Lucky dice: squares and dots in reds and greens.
         BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.CIRCLE), 350f, 150f, 0.5f),
-        // Watercolour: pale round washes.
-        BackgroundTheme(listOf(ShapeKind.CIRCLE, ShapeKind.PENTAGON, ShapeKind.HEXAGON), 180f, 160f, 0.25f),
         // Modern: a mix of everything.
         BackgroundTheme(ShapeKind.entries.toList(), 0f, 360f, 0.35f),
     )
