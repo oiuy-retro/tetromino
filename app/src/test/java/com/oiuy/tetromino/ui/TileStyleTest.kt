@@ -33,11 +33,11 @@ class TileStyleTest {
         for (st in listOf(TileStyle.VOXEL, TileStyle.TOY_BRICK, TileStyle.CONSOLE_89, TileStyle.POCKET)) {
             assertTrue("$st", st in reachable)
         }
-        assertEquals(30, TileStyle.entries.size)
+        assertEquals(35, TileStyle.entries.size)
     }
 
     @Test fun labelsUseNoGameOrCompanyNames() {
-        val banned = listOf("minecraft", "mojang", "tetris", "nintendo", "nes", "game boy", "gameboy", "sega", "atari", "tengen", "lego", "tgm", "ds ")
+        val banned = listOf("minecraft", "mojang", "tetris", "nintendo", "nes", "game boy", "gameboy", "sega", "atari", "tengen", "lego", "tgm", "ds ", "bejeweled", "smw", "mario")
         for (st in TileStyle.entries) {
             val words = st.label.lowercase()
             for (b in banned) assertFalse("${st.label} mentions $b", Regex("\\b" + Regex.escape(b.trim()) + "\\b").containsMatchIn(words))

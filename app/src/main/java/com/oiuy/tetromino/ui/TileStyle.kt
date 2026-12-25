@@ -88,6 +88,16 @@ enum class TileStyle(val label: String) {
     JELLY("Jelly blobs"),
     /** Lucky dice: each piece has its own number of pips. */
     DICE("Lucky dice"),
+    /** 16-bit world: chunky 16 by 16 pixel-art platformer blocks, a different motif per piece. */
+    PLATFORM_16("16-bit world"),
+    /** LED marquee: bright circular glowing LED bulb clusters in a dark cabinet housing. */
+    LED_MARQUEE("LED marquee"),
+    /** Pinball chrome: metallic chrome bezel around a glowing backlit plastic dome. */
+    PINBALL("Pinball chrome"),
+    /** Arcade steel: heavy bevelled gunmetal steel frame with corner bolts and a glowing core. */
+    ARCADE_STEEL("Arcade steel"),
+    /** Coin-op '88: chunky 16 by 16 pixel-art arcade tiles with dithered cores and diagonal gleam. */
+    COIN_OP("Coin-op '88"),
     /** Today's flat look (the original style). */
     MODERN("Modern"),
     ;
@@ -360,7 +370,16 @@ fun DrawScope.drawTile(style: TileStyle, topLeft: Offset, cell: Float, color: Co
             drawRect(lerp(color, Color.Black, 0.45f).copy(alpha = a), Offset(x0, y0 + body - edge), Size(body, edge))
             drawRect(lerp(color, Color.Black, 0.35f).copy(alpha = a), Offset(x0 + body - edge, y0), Size(edge, body))
         }
-        TileStyle.JEWEL, TileStyle.JELLY, TileStyle.DICE -> drawPainted(style, topLeft, cell, color, joins)
+        TileStyle.JEWEL, TileStyle.JELLY, TileStyle.DICE, TileStyle.LED_MARQUEE, TileStyle.PINBALL, TileStyle.ARCADE_STEEL ->
+            drawPainted(style, topLeft, cell, color, joins)
+        TileStyle.PLATFORM_16 -> {
+            val slot = pieceSlot(color)
+            drawTexture(TileTextures.get(style, slot, 0, Platform16Tiles.SIZE) { Platform16Tiles.pixels(slot) }, topLeft, cell, color, inset = 0f)
+        }
+        TileStyle.COIN_OP -> {
+            val slot = pieceSlot(color)
+            drawTexture(TileTextures.get(style, slot, 0, CoinOpTiles.SIZE) { CoinOpTiles.pixels(slot) }, topLeft, cell, color, inset = 0f)
+        }
         TileStyle.MODERN -> {
             drawRect(color, topLeft + inset, s)
             drawRect(Color.White.copy(alpha = 0.25f * a), topLeft + inset, Size(cell - 2f, cell * 0.18f))
@@ -612,7 +631,7 @@ private fun DrawScope.drawGhost(style: TileStyle, topLeft: Offset, cell: Float, 
             drawRect(tone.copy(alpha = 0.25f * a), topLeft + Offset(1f, 1f), Size(cell - 2f, cell - 2f))
             drawRect(lerp(tone, Color.White, 0.2f).copy(alpha = 0.95f * a), topLeft + Offset(w / 2f + 1f, w / 2f + 1f), Size(cell - w - 2f, cell - w - 2f), style = Stroke(w))
         }
-        TileStyle.JELLY, TileStyle.DICE -> { // round-cornered blocks cast a round-cornered shadow
+        TileStyle.JELLY, TileStyle.DICE, TileStyle.PINBALL -> { // round-cornered blocks cast a round-cornered shadow
             val w = (cell * 0.06f).coerceAtLeast(2f)
             val r = CornerRadius(cell * 0.26f)
             drawRoundRect(lerp(color, Color.White, 0.2f).copy(alpha = 0.3f * a), topLeft + Offset(1f, 1f), Size(cell - 2f, cell - 2f), r)
