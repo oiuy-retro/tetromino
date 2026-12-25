@@ -3,11 +3,13 @@
 P=com.oiuy.tetromino
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 adb version || exit 1
+export ANDROID_AVD_HOME=$HOME/avds; mkdir -p "$ANDROID_AVD_HOME"
 A=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/avdmanager | sort -V | tail -n 1)
-echo no | "$A" create avd -n t -k "system-images;android-35;google_apis;x86_64" -d pixel_6 --force > /dev/null
-"$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > /tmp/emu.log 2>&1 &
-timeout 120 adb wait-for-device
-for i in $(seq 120); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done
+echo no | "$A" create avd -n t -k "system-images;android-35;google_apis;x86_64" -d pixel_6 --force | tail -3
+"$ANDROID_HOME/emulator/emulator" -list-avds | grep -x t || exit 1
+"$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -partition-size 4096 -cores 4 > /tmp/emu.log 2>&1 &
+timeout 60 adb wait-for-device || { tail -20 /tmp/emu.log; exit 1; }
+for i in $(seq 60); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done
 adb shell wm size 720x1560; adb shell wm density 300
 adb shell settings put global hide_error_dialogs 1
 adb devices; tail -5 /tmp/emu.log; [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ] || exit 1
