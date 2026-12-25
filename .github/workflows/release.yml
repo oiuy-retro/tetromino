@@ -18,7 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [native, frozen]
+        part: [solo, versus, soloSurge, versusSurge, home]
+        gpu: [lavapipe]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -29,7 +30,7 @@ jobs:
         run: |
           sm=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
           platform=$("$sm" --list 2>/dev/null | awk '{print $1}' | grep -E '^platforms;android-37(\.0)?$' | head -n 1)
-          yes | "$sm" --install "$platform" "build-tools;36.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64" > /dev/null
+          yes | "$sm" --install "$platform" "build-tools;36.0.0" "platform-tools" "emulator" "system-images;android-34;default;x86_64" > /dev/null
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
@@ -37,4 +38,25 @@ jobs:
       - name: Build
         run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Emulator
-        run: bash scripts-scratch/soak.sh ${{ matrix.part }}
+        run: bash scripts-scratch/soak.sh ${{ matrix.part }} ${{ matrix.gpu }}
+  longdraw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: SDK
+        run: |
+          sm=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
+          platform=$("$sm" --list 2>/dev/null | awk '{print $1}' | grep -E '^platforms;android-37(\.0)?$' | head -n 1)
+          "$sm" --install "$platform" "build-tools;36.0.0" "platform-tools" > /dev/null
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Long matches drawn
+        run: |
+          ./gradlew --no-daemon :app:testDebugUnitTest --tests '*LongDrawScratch*' || F=1
+          grep -rhoE "LONGDRAW.*" app/build/test-results | head -2
+          grep -rhE -A12 "<failure" app/build/test-results | head -30
+          exit ${F:-0}

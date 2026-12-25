@@ -4,11 +4,12 @@ P=com.oiuy.tetromino
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 adb version || exit 1
 export ANDROID_AVD_HOME=$HOME/avds; mkdir -p "$ANDROID_AVD_HOME"
+AD=$(command -v adb); adb() { timeout 400 "$AD" "$@"; }
 A=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/avdmanager | sort -V | tail -n 1)
-echo no | "$A" create avd -n t -k "system-images;android-35;google_apis;x86_64" -d pixel_6 --force | tail -3
+echo no | "$A" create avd -n t -k "system-images;android-34;default;x86_64" -d pixel_6 --force | tail -3
 "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x t || exit 1
-"$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -partition-size 4096 -cores 4 > /tmp/emu.log 2>&1 &
-timeout 60 adb wait-for-device || { tail -20 /tmp/emu.log; exit 1; }
+"$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu ${2:-swiftshader_indirect} -memory 3072 -partition-size 4096 -cores 3 > /tmp/emu.log 2>&1 &
+timeout 60 "$AD" wait-for-device || { tail -20 /tmp/emu.log; exit 1; }
 for i in $(seq 60); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done
 adb shell wm size 720x1560; adb shell wm density 300
 adb shell settings put global hide_error_dialogs 1
@@ -38,7 +39,7 @@ list)
   tap "Continue to the game"; sleep 2; tap Options; shot options; Q; tap "Crash reports"; Q; shot list
   crash 25 ;;
 native)
-  start; sleep 6; echo "== native crash"; adb shell run-as $P kill -11 $(adb shell pidof $P); sleep 8; start; sleep 5; Q; tap "See the report"; shot rep$1; adb shell "run-as com.oiuy.tetromino sh -c 'ls -la no_backup/crashes; for f in no_backup/crashes/crash*; do echo == \$f; head -c 3500 \$f; done'"
+  start; sleep 6; echo "== native crash"; adb shell run-as $P kill -11 $(adb shell pidof $P); sleep 8; start; sleep 5; Q; tap "See the report"; Q | cut -c1-1500
   adb shell am force-stop $P; echo "== start-up crash"; start --es boom start; sleep 5; start; sleep 5; Q
   crash 25 ;;
 frozen)
@@ -46,7 +47,8 @@ frozen)
   echo "== out of memory"; start --es boom oom; sleep 20; start; sleep 5; Q
   adb shell am force-stop $P; sleep 1; adb shell settings put global hide_error_dialogs 0; echo "== freeze"; start --es boom anr; sleep 7; (for i in 1 2 3; do timeout 5 adb shell input tap 300 300; done) ; sleep 14; shot anr; tap "Close app"; sleep 3; adb shell pidof $P
   adb shell dumpsys activity exit-info $P | head -20
-  start; sleep 5; Q; tap "See the report"; shot rep$1; adb shell "run-as com.oiuy.tetromino sh -c 'ls -la no_backup/crashes; for f in no_backup/crashes/crash*; do echo == \$f; head -c 3500 \$f; done'"
+  start; sleep 5; Q; tap "See the report"; Q | cut -c1-1500
   crash 25 ;;
 esac
+echo "== emulator"; pgrep -af "qemu|emulator" | cut -c1-120; tail -25 /tmp/emu.log; free -m; sudo dmesg | grep -iE "oom|killed|segfault" | tail -5
 true
