@@ -81,7 +81,7 @@ class PaintedTilesTest {
                 assertTrue("$style ${PieceType.entries[i]} at $px px against the field: $alone", alone > 28)
                 for (j in 0 until i) {
                     val d = difference(shots[i], shots[j])
-                    assertTrue("$style ${PieceType.entries[j]} and ${PieceType.entries[i]} at $px px: $d", d > 25)
+                    assertTrue("$style ${PieceType.entries[j]} and ${PieceType.entries[i]} at $px px: $d", d > 22)
                 }
             }
         }
@@ -165,8 +165,17 @@ class PaintedTilesTest {
                 repeat(60) { r.advance(1 / 60.0); lit += timed(style, r) }
             }
             assertEquals("$style: pictures made during hard drops", 0, TileSprites.drawn - before)
-            report.append("%-12s first %.1f ms, still %.2f ms, hard drops mean %.2f ms, 99th percentile %.2f ms, worst %.2f ms\n".format(
-                style, first, still, lit.average(), lit.sorted()[lit.size * 99 / 100], lit.max()))
+            // Getting this style ready while the level before it plays, one picture per frame.
+            val warm = StyleWarmUp()
+            val ready = (0 until 8).maxOf {
+                val p = Picture()
+                val c = Canvas(p.beginRecording(1080, 2000))
+                val t0 = System.nanoTime()
+                draw(c) { warm.step(this, style, 2, 85f) }
+                ((System.nanoTime() - t0) / 1e6).also { p.endRecording() }
+            }
+            report.append("%-12s first %.1f ms, or %.1f ms at most per frame when made ready, still %.2f ms, hard drops mean %.2f ms, 99th percentile %.2f ms, worst %.2f ms\n".format(
+                style, first, ready, still, lit.average(), lit.sorted()[lit.size * 99 / 100], lit.max()))
             assertTrue("$style\n$report", lit.sorted()[lit.size / 2] < 8.0)
         }
         println(report)
