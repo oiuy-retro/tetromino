@@ -37,7 +37,7 @@ fun TetrominoApp(settings: Settings) {
         var screen by remember { mutableStateOf(Screen.START) }
         val sounds = rememberGameSounds(settings)
         LaunchedEffect(screen) {
-            CrashReporter.screen = "${screen.name.lowercase().replace('_', ' ')} screen"
+            CrashReporter.screen = "${screen.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }} screen"
             CrashReporter.remember(CrashReporter.screen)
         }
         Box(Modifier.fillMaxSize().background(Bg).safeDrawingPadding()) {
