@@ -23,8 +23,8 @@ import kotlin.math.abs
 
 /**
  * The styles with shading or a glow must stay cheap to draw. The hard-drop ring and the
- * line-clear flash change block colours on every frame, which once made a new blurred glow for
- * every lit block on every frame and stalled the game.
+ * game-over flash change block colours on every frame, which once made a new blurred glow for
+ * every lit Vector neon block on every frame and stalled the game.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -53,7 +53,8 @@ class TileSpritesTest {
     @Test fun aPlainBlockIsOneDrawAndALitOneIsAFew() {
         for (style in styles) for (c in pieces + grey) {
             assertEquals("$style $c", 1, draws { drawTile(style, Offset(100f, 100f), 80f, c) })
-            assertEquals("$style $c fading", 1, draws { drawTile(style, Offset(100f, 100f), 80f, c.copy(alpha = 0.4f)) })
+            val fading = draws { drawTile(style, Offset(100f, 100f), 80f, c.copy(alpha = 0.4f)) }
+            assertTrue("$style $c fading takes $fading draws", fading <= 3)
             val lit = draws { drawTile(style, Offset(100f, 100f), 80f, lerp(c, Color.White, 0.3f)) }
             assertTrue("$style $c lit takes $lit draws", lit <= 3)
         }

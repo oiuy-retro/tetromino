@@ -18,7 +18,7 @@ import kotlin.math.ceil
  * each size it appears at, and from then on a block costs one image draw.
  *
  * The key must stay small: style, piece and size only. Never key it on a colour that changes
- * from frame to frame (the hard-drop glow, the line-clear flash), or every lit block makes a
+ * from frame to frame (the hard-drop glow, the game-over flash), or every lit block makes a
  * new picture every frame. Draw such lighting over the picture instead.
  */
 internal object TileSprites {
@@ -72,7 +72,7 @@ internal fun DrawScope.drawSprite(sprite: TileSprites.Sprite, topLeft: Offset, a
  * The blur is far too slow to do during play, and its shape doesn't depend on the colour, so
  * one mask serves every colour a block can take. [insetFrac] and [radiusFrac] are in cells.
  */
-internal class BloomMask(val insetFrac: Float, radiusFrac: Float, private val strength: Float, private val passes: Int) {
+internal class BloomMask(val insetFrac: Float, radiusFrac: Float, val strength: Float, private val passes: Int) {
     private val block = 1f - 2f * insetFrac
     private val radius = radiusFrac / block * N
     private val pad = (radius * 3f).toInt() + 2

@@ -442,12 +442,19 @@ private fun DrawScope.drawBloom(topLeft: Offset, cell: Float, bloom: BloomMask, 
     )
 }
 
+/**
+ * How solid to draw a finished block picture while it fades at alpha [a]. The block's fill lies
+ * over a layer of strength [under] (its glow, or the gap colour), and the two fading one over
+ * the other look a little more solid than one picture at [a] would.
+ */
+private fun fadeOver(a: Float, under: Float): Float = 1f - (1f - under * a) * (1f - a)
+
 private val PhosphorLevels = floatArrayOf(0.46f, 0.56f, 0.66f, 0.75f, 0.84f, 0.92f, 1.0f) // Z L O S I J T
 
 private fun DrawScope.drawPhosphor(topLeft: Offset, cell: Float, color: Color) {
     val a = color.alpha
     val slot = slotOf(color)
-    drawSprite(TileSprites.get(TileStyle.PHOSPHOR, slot, cell, PhosphorBloom.spill) { paintPhosphor(it, cell, slot) }, topLeft, a)
+    drawSprite(TileSprites.get(TileStyle.PHOSPHOR, slot, cell, PhosphorBloom.spill) { paintPhosphor(it, cell, slot) }, topLeft, fadeOver(a, PhosphorBloom.strength))
     // The line-clear flash and hard-drop glow lighten the colour: show that as a white wash.
     val white = whiteness(color)
     val g = cell * 0.08f
@@ -488,10 +495,10 @@ private fun DrawScope.paintPhosphor(topLeft: Offset, cell: Float, slot: Int) {
 private fun DrawScope.drawVectorNeon(topLeft: Offset, cell: Float, color: Color) {
     val slot = slotOf(color)
     val col = if (slot < 0) Color(0xFF8A8A96) else color.copy(alpha = 1f)
-    if (slot < 0 || col == Color(slotColor(slot))) {
-        drawSprite(TileSprites.get(TileStyle.VECTOR, slot, cell, NeonBloom.spill) { paintVectorNeon(it, cell, col, 1f) }, topLeft, color.alpha)
+    if (color.alpha == 1f && (slot < 0 || col == Color(slotColor(slot)))) {
+        drawSprite(TileSprites.get(TileStyle.VECTOR, slot, cell, NeonBloom.spill) { paintVectorNeon(it, cell, col, 1f) }, topLeft, 1f)
     } else {
-        // Lit by the hard-drop ring or a flash: the colour changes every frame, so draw it directly.
+        // Fading, or lit by the hard-drop ring or a flash. That changes every frame, so draw it directly.
         paintVectorNeon(topLeft, cell, col, color.alpha)
     }
 }
@@ -513,7 +520,7 @@ private val LcdDarkOlive = Color(0xFF4A5C2A)
 private fun DrawScope.drawLcd(topLeft: Offset, cell: Float, color: Color) {
     val a = color.alpha
     val slot = slotOf(color)
-    drawSprite(TileSprites.get(TileStyle.LCD, slot, cell, 0f) { paintLcd(it, cell, slot) }, topLeft, a)
+    drawSprite(TileSprites.get(TileStyle.LCD, slot, cell, 0f) { paintLcd(it, cell, slot) }, topLeft, fadeOver(a, 1f))
     val white = whiteness(color)
     val g = cell * 0.08f
     if (white > 0.01f && slot >= 0) drawRect(Color.White.copy(alpha = white * 0.8f * a), topLeft + Offset(g, g), Size(cell - 2 * g, cell - 2 * g))
