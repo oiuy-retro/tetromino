@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [solo, versus, soloSurge, versusSurge, home, taps, report]
+        part: [list, native, frozen]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

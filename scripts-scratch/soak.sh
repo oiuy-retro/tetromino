@@ -32,20 +32,21 @@ home)
 taps)
   for seed in 7 8 9; do adb shell monkey -p $P --throttle 30 --pct-syskeys 0 --pct-appswitch 4 --pct-touch 55 --pct-motion 41 -s $seed 4000 2>&1 | tail -n 4; done
   adb shell dumpsys meminfo $P | grep -E "TOTAL PSS|Graphics:"; crash ;;
-report)
-  start; sleep 6; echo "== first start"; Q
-  adb shell am force-stop $P
-  start --es boom java; sleep 4; tap Marathon; sleep 10; echo "== after java crash"; start; sleep 5; Q; shot notice
-  tap "See the report"; Q; shot report
-  tap Copy; Q | grep -i cop
-  adb shell am force-stop $P; start; sleep 5; echo "== told once: home expected"; Q; tap Options; shot options; tap "Crash reports"; Q; shot list
-  adb shell am force-stop $P; start; sleep 5
-  echo "== native crash"; adb shell run-as $P kill -11 $(adb shell pidof $P); sleep 6; start; sleep 5; Q; tap "See the report"; Q | cut -c1-1500
+list)
+  start; sleep 6; tap Marathon; sleep 3; adb shell am force-stop $P
+  start --es boom java; sleep 1; adb shell input tap 360 665; sleep 12; echo "== after java crash in a game"; start; sleep 5; Q
+  tap "Continue to the game"; sleep 2; tap Options; shot options; Q; tap "Crash reports"; Q; shot list
+  crash 25 ;;
+native)
+  start; sleep 6; echo "== native crash"; adb shell run-as $P kill -11 $(adb shell pidof $P); sleep 8; start; sleep 5; Q; tap "See the report"; Q | cut -c1-1500
   adb shell am force-stop $P; echo "== start-up crash"; start --es boom start; sleep 5; start; sleep 5; Q
-  adb shell am force-stop $P; echo "== out of memory"; start --es boom oom; sleep 25; start; sleep 5; Q
-  adb shell am force-stop $P; echo "== freeze"; start --es boom anr; sleep 7; for i in 1 2 3 4; do adb shell input tap 300 300 & done; sleep 14; adb shell pidof $P
-  adb shell am force-stop $P; start; sleep 5; Q; tap "See the report"; Q | cut -c1-1500
-  adb shell run-as $P ls -la no_backup/crashes
-  crash ;;
+  crash 25 ;;
+frozen)
+  start; sleep 6; adb shell am force-stop $P
+  echo "== out of memory"; start --es boom oom; sleep 20; start; sleep 5; Q
+  adb shell am force-stop $P; sleep 1; adb shell settings put global hide_error_dialogs 0; echo "== freeze"; start --es boom anr; sleep 7; (for i in 1 2 3; do timeout 5 adb shell input tap 300 300; done) ; sleep 14; shot anr; tap "Close app"; sleep 3; adb shell pidof $P
+  adb shell dumpsys activity exit-info $P | head -20
+  start; sleep 5; Q; tap "See the report"; Q | cut -c1-1500
+  crash 25 ;;
 esac
 true
