@@ -4,7 +4,7 @@ P=com.oiuy.tetromino
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 adb version || exit 1
 export ANDROID_AVD_HOME=$HOME/avds; mkdir -p "$ANDROID_AVD_HOME"
-AD=$(command -v adb); adb() { timeout 240 "$AD" "$@"; }
+AD=$(command -v adb); adb() { timeout 400 "$AD" "$@"; }
 A=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/avdmanager | sort -V | tail -n 1)
 echo no | "$A" create avd -n t -k "system-images;android-34;default;x86_64" -d pixel_6 --force | tail -3
 "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x t || exit 1

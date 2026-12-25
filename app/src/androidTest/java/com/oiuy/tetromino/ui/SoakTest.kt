@@ -24,7 +24,7 @@ import kotlin.random.Random
 
 /** Scratch: plays the real screens on a device with the computer at the controls. */
 class SoakTest {
-    private val seconds = 150L
+    private val seconds = 300L
 
     @Composable
     private fun Play(versus: Boolean, surge: Boolean, sounds: GameSounds) {

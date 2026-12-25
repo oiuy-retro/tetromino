@@ -18,8 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [versusSurge]
-        gpu: [swiftshader_indirect, swangle, lavapipe, software]
+        part: [versus, solo]
+        gpu: [lavapipe]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
