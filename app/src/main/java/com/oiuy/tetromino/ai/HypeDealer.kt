@@ -74,7 +74,7 @@ class HypeDealer(
         val chain = ChainState(g.backToBack, g.combo)
         val incoming = g.incomingGarbage
         // The board as it should look once the piece just dealt is in its best spot.
-        val after = bestDrop(AiBoard.of(g.board), dealt, chain, incoming)?.second ?: return
+        val after = bestDrop(AiBoard.of(g), dealt, chain, incoming)?.second ?: return
         val free = freeChance > 0.0 && random.nextDouble() < freeChance
         if (free) {
             val best = bestOfAll(after, chain, incoming)

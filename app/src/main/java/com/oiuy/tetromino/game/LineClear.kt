@@ -43,6 +43,11 @@ data class LineClearEffect(
     val result: ClearResult? = null,
     /** Middle of the cleared rows in board rows (y-up). */
     val centerRow: Double = 10.0,
+    /**
+     * Surge: the rows were packed at the bottom rather than cleared. The stack below them rises
+     * (negative [SettlingBlock.drop]) and the packed rows come up from under the floor.
+     */
+    val packed: Boolean = false,
 ) {
     /** 0 before this column has started, 1 when its fall is finished. */
     fun fallProgress(block: FallingBlock): Double {
@@ -103,6 +108,9 @@ object LineClearTiming {
     const val FADE_START = 0.30
     const val BOARD_CENTER_X = 5.0
 
+    /** A surge clearing its packed pile takes a little longer, so the big clear can be seen. */
+    fun surgeDuration(rows: Int): Double = (0.6 + 0.02 * rows).coerceAtMost(1.0)
+
     /** Entry delay / total animation length for a clear of [rows] lines, never more than [MAX_DURATION]. */
     fun duration(rows: Int): Double {
         if (rows <= 0) return 0.0
@@ -113,8 +121,10 @@ object LineClearTiming {
         falling: List<FallingBlock>,
         frozenBoard: Array<Array<PieceType?>>,
         rowsCleared: Int = falling.map { it.startY }.distinct().size,
+        /** Overrides the usual length (a surge's big clear). */
+        durationOverride: Double? = null,
     ): LineClearEffect {
-        val d = duration(rowsCleared)
+        val d = durationOverride ?: duration(rowsCleared)
         val gaps = (Game.WIDTH - 1).coerceAtLeast(1)
         val stagger = if (d <= 0.0) 0.0 else (STAGGER_FRACTION * d) / gaps
         val fallDuration = (d - stagger * gaps).coerceAtLeast(0.0)
