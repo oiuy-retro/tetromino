@@ -185,75 +185,168 @@ private fun around(n: Int, rx: Float, ry: Float, turn: Float = 0f): FloatArray =
 
 /** A different cut for each piece: outline points, clockwise from the top. */
 private val JewelOutlines: List<FloatArray> = listOf(
-    // Z: heart.
-    floatArrayOf(.5f, .23f, .62f, .1f, .8f, .08f, .93f, .22f, .93f, .43f, .8f, .65f, .5f, .95f, .2f, .65f, .07f, .43f, .07f, .22f, .2f, .08f, .38f, .1f),
-    // L: oval, lying down.
-    around(12, .45f, .35f, .5f),
-    // O: square step cut.
-    floatArrayOf(.22f, .07f, .78f, .07f, .93f, .22f, .93f, .78f, .78f, .93f, .22f, .93f, .07f, .78f, .07f, .22f),
-    // S: long step cut, standing up.
-    floatArrayOf(.32f, .05f, .68f, .05f, .82f, .19f, .82f, .81f, .68f, .95f, .32f, .95f, .18f, .81f, .18f, .19f),
-    // I: round.
+    // Z (red): ruby cushion / chamfered square cut.
+    floatArrayOf(.20f, .07f, .80f, .07f, .93f, .20f, .93f, .80f, .80f, .93f, .20f, .93f, .07f, .80f, .07f, .20f),
+    // L (orange): topaz hexagon cut.
+    around(6, .45f, .44f, 0f),
+    // O (yellow): citrine beveled diamond / lozenge cut.
+    floatArrayOf(.46f, .05f, .54f, .05f, .95f, .46f, .95f, .54f, .54f, .95f, .46f, .95f, .05f, .54f, .05f, .46f),
+    // S (green): emerald octagon step cut.
+    floatArrayOf(.28f, .06f, .72f, .06f, .88f, .22f, .88f, .78f, .72f, .94f, .28f, .94f, .12f, .78f, .12f, .22f),
+    // I (cyan): aquamarine round brilliant cut.
     around(16, .44f, .44f, .5f),
-    // J: drop.
-    floatArrayOf(.5f, .04f, .64f, .22f, .79f, .42f, .85f, .62f, .77f, .82f, .62f, .93f, .38f, .93f, .23f, .82f, .15f, .62f, .21f, .42f, .36f, .22f),
-    // T: shield.
-    floatArrayOf(.5f, .05f, .72f, .1f, .94f, .2f, .9f, .5f, .74f, .77f, .5f, .95f, .26f, .77f, .1f, .5f, .06f, .2f, .28f, .1f),
-    // Grey: rough, uncut stone.
-    floatArrayOf(.36f, .12f, .7f, .1f, .9f, .38f, .84f, .74f, .58f, .9f, .24f, .84f, .1f, .56f, .16f, .28f),
+    // J (blue): sapphire inverted trillion / triangle cut.
+    floatArrayOf(.14f, .10f, .86f, .10f, .93f, .22f, .55f, .93f, .45f, .93f, .07f, .22f),
+    // T (purple): amethyst royal shield / pentagon cut.
+    floatArrayOf(.50f, .05f, .92f, .28f, .82f, .88f, .50f, .95f, .18f, .88f, .08f, .28f),
+    // Grey: dark faceted quartz octagon.
+    around(8, .42f, .42f, .5f),
 )
 
-/** Cut gems on a dark setting. The step cuts (O and S) have nested frames, the others a ring of kite facets. */
+/**
+ * Glossy multi-faceted jewels on a dark setting: deep refractive interior gradient with a warm
+ * lower-left internal caustic glow, crisp directional crown facets, translucent specular table
+ * sweep, dark girdle rim, and an edge glint on the upper-left crown.
+ */
 private fun Pen.jewel(slot: Int) {
     val grey = slot < 0
     val base = rich(slot)
     val p = JewelOutlines[if (grey) 7 else slot]
     val n = p.size / 2
-    round(.02f, .02f, .96f, .96f, .1f, base.darker(.72f))
-    frame(.02f, .02f, .96f, .96f, .1f, .045f, base.darker(if (grey) .5f else .35f))
+    // Dark beveled setting so adjacent cells separate cleanly and empty holes pop out.
+    round(.02f, .02f, .96f, .96f, .11f, base.darker(if (grey) .78f else .76f))
+    frame(.02f, .02f, .96f, .96f, .11f, .04f, base.darker(if (grey) .52f else .40f))
+
     val cx = .5f
-    val cy = if (slot == 0) .46f else if (slot == 5) .56f else .5f
-    // Light comes from the top left; [k] makes neighbouring facets differ, like real ones do.
-    fun shade(x: Float, y: Float, k: Int): Color {
-        val d = hypot(x - cx, y - cy).coerceAtLeast(.001f)
-        val lit = -((x - cx) + 1.4f * (y - cy)) / d / 1.72f
-        val v = lit * .42f + (if (k % 2 == 0) .1f else -.1f)
-        val soft = if (grey) v * .45f else v
-        return if (soft >= 0f) base.lighter(soft) else base.darker(-soft)
+    val cy = when (slot) {
+        5 -> .41f // inverted triangle visual center
+        6 -> .52f // pentagon visual center
+        else -> .5f
     }
     fun px(i: Int, s: Float) = cx + (p[2 * Math.floorMod(i, n)] - cx) * s
     fun py(i: Int, s: Float) = cy + (p[2 * Math.floorMod(i, n) + 1] - cy) * s
-    if (slot == 2 || slot == 3) {
-        for ((ring, s) in floatArrayOf(1f, .76f, .54f).withIndex()) {
-            val t = floatArrayOf(.76f, .54f, .34f)[ring]
+
+    val outer = poly(*p)
+    // Deep translucent base gradient + glowing lower-left internal caustic fire.
+    clip(outer) {
+        scope.drawRect(
+            Brush.linearGradient(
+                listOf(base.darker(.52f), base.darker(.12f), base.lighter(if (grey) .10f else .28f)),
+                start = at(.85f, .15f),
+                end = at(.15f, .88f),
+            ),
+            at(0f, 0f),
+            Size(cell, cell),
+        )
+        if (!grey) {
+            scope.drawCircle(
+                glow(.34f, .68f, .44f, listOf(base.lighter(.68f).copy(alpha = .75f), base.copy(alpha = .15f), Color.Transparent)),
+                .44f * cell,
+                at(.34f, .68f),
+            )
+        }
+    }
+
+    // Directional facet shading: top-left catches bright white light, bottom-right holds deep jewel shadow,
+    // lower-left catches internal caustic bounce, and [k] alternates neighbouring facet angles.
+    fun facetColor(x: Float, y: Float, k: Int): Color {
+        val d = hypot(x - cx, y - cy).coerceAtLeast(.001f)
+        val nx = (x - cx) / d
+        val ny = (y - cy) / d
+        val topLit = (-nx * .75f - ny * .95f) / 1.21f
+        val caustic = if (!grey) ((-nx * .55f + ny * .75f).coerceAtLeast(0f) * .38f) else 0f
+        val alt = if (k % 2 == 0) .13f else -.13f
+        val v = (topLit * .46f + caustic + alt) * (if (grey) .55f else 1f)
+        return when {
+            v >= .35f -> base.lighter(((v - .35f) * 1.15f + .35f).coerceAtMost(.82f))
+            v >= 0f -> base.lighter(v)
+            else -> base.darker((-v * 1.1f).coerceAtMost(.68f))
+        }
+    }
+
+    val ridgeCol = Color.White.copy(alpha = if (grey) .18f else .30f)
+    val darkRidge = base.darker(.65f).copy(alpha = .45f)
+
+    if (slot == 0 || slot == 3) {
+        // Concentric step-cut rings (ruby cushion & emerald octagon).
+        val rings = floatArrayOf(1f, .76f, .55f)
+        val nexts = floatArrayOf(.76f, .55f, .36f)
+        for (ring in rings.indices) {
+            val s = rings[ring]
+            val t = nexts[ring]
             for (i in 0 until n) {
-                val c = shade((px(i, 1f) + px(i + 1, 1f)) / 2f, (py(i, 1f) + py(i + 1, 1f)) / 2f, ring)
-                fill(poly(px(i, s), py(i, s), px(i + 1, s), py(i + 1, s), px(i + 1, t), py(i + 1, t), px(i, t), py(i, t)), c)
+                val mx = (px(i, 1f) + px(i + 1, 1f)) / 2f
+                val my = (py(i, 1f) + py(i + 1, 1f)) / 2f
+                val c = facetColor(mx, my, ring + i)
+                val quad = poly(px(i, s), py(i, s), px(i + 1, s), py(i + 1, s), px(i + 1, t), py(i + 1, t), px(i, t), py(i, t))
+                fill(quad, c.copy(alpha = .86f))
+                stroke(quad, .012f, if (ring == 0) darkRidge else ridgeCol)
             }
         }
-        fill(poly(*FloatArray(2 * n) { if (it % 2 == 0) px(it / 2, .34f) else py(it / 2, .34f) }), base.lighter(.5f))
+        val tablePts = FloatArray(2 * n) { if (it % 2 == 0) px(it / 2, .36f) else py(it / 2, .36f) }
+        val table = poly(*tablePts)
+        clip(table) {
+            scope.drawRect(
+                Brush.linearGradient(
+                    listOf(base.lighter(if (grey) .22f else .56f), base.lighter(if (grey) .05f else .14f), base.darker(.18f)),
+                    start = at(.22f, .22f),
+                    end = at(.80f, .80f),
+                ),
+                at(0f, 0f),
+                Size(cell, cell),
+            )
+            if (!grey) {
+                fill(poly(0f, 0f, 1f, 0f, 0f, .85f), Color.White.copy(alpha = .34f))
+            }
+        }
+        stroke(table, .018f, ridgeCol)
     } else {
-        val t = .58f
+        // Crown kite + star facets around a glossy flat table.
+        val t = if (slot == 5) .52f else .56f
         fun mx(i: Int) = (px(i, t) + px(i + 1, t)) / 2f
         fun my(i: Int) = (py(i, t) + py(i + 1, t)) / 2f
-        fill(poly(*p), base)
         for (i in 0 until n) {
-            fill(poly(px(i, 1f), py(i, 1f), px(i + 1, 1f), py(i + 1, 1f), mx(i), my(i)), shade((px(i, 1f) + px(i + 1, 1f)) / 2f, (py(i, 1f) + py(i + 1, 1f)) / 2f, 0))
-            fill(poly(px(i + 1, 1f), py(i + 1, 1f), mx(i + 1), my(i + 1), mx(i), my(i)), shade(px(i + 1, 1f), py(i + 1, 1f), 1))
+            val f1 = poly(px(i, 1f), py(i, 1f), px(i + 1, 1f), py(i + 1, 1f), mx(i), my(i))
+            fill(f1, facetColor((px(i, 1f) + px(i + 1, 1f)) / 2f, (py(i, 1f) + py(i + 1, 1f)) / 2f, i).copy(alpha = .85f))
+            stroke(f1, .012f, ridgeCol)
+            val f2 = poly(px(i + 1, 1f), py(i + 1, 1f), mx(i + 1), my(i + 1), mx(i), my(i))
+            fill(f2, facetColor(px(i + 1, 1f), py(i + 1, 1f), i + 1).copy(alpha = .88f))
+            stroke(f2, .012f, darkRidge)
         }
-        // The flat top, split into a lit and a shaded half.
-        val table = FloatArray(2 * n) { if (it % 2 == 0) mx(it / 2) else my(it / 2) }
-        fill(poly(*table), base.lighter(if (grey) .1f else .3f))
-        clip(poly(*table)) { fill(poly(0f, 1f, 1f, 0f, 1f, 1f), base.darker(.06f).copy(alpha = .55f)) }
+        val tablePts = FloatArray(2 * n) { if (it % 2 == 0) mx(it / 2) else my(it / 2) }
+        val table = poly(*tablePts)
+        clip(table) {
+            scope.drawRect(
+                Brush.linearGradient(
+                    listOf(base.lighter(if (grey) .22f else .54f), base.lighter(if (grey) .04f else .12f), base.darker(.20f)),
+                    start = at(.20f, .18f),
+                    end = at(.82f, .82f),
+                ),
+                at(0f, 0f),
+                Size(cell, cell),
+            )
+            if (!grey) {
+                // Crisp diagonal glassy reflection sweep across the upper-left table.
+                fill(poly(0f, 0f, .92f, 0f, 0f, .82f), Color.White.copy(alpha = .36f))
+            }
+        }
+        stroke(table, .018f, ridgeCol)
     }
+
+    // Crisp dark girdle outline around the gem silhouette so the cut stands out sharply.
+    stroke(outer, .026f, base.darker(.72f))
+
+    // Glossy specular rim gleam & pinpoint sparkle right on the upper-left crown ridge.
     if (!grey) {
-        fill(poly(.36f, .36f, .54f, .34f, .36f, .52f), Color.White.copy(alpha = .85f))
-        sparkle(.74f, .24f, .15f)
+        val sx = cx - .16f
+        val sy = cy - .16f
+        dot(sx, sy, .085f, glow(sx, sy, .085f, listOf(Color.White.copy(alpha = .85f), Color.Transparent)))
+        sparkle(sx, sy, .11f)
     }
 }
 
 private fun Pen.sparkle(x: Float, y: Float, r: Float) {
-    val i = r * .2f
+    val i = r * .18f
     fill(poly(x, y - r, x + i, y - i, x + r, y, x + i, y + i, x, y + r, x - i, y + i, x - r, y, x - i, y - i), Color.White)
 }
 
