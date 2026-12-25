@@ -170,7 +170,11 @@ fun VersusScreen(
     )
 }
 
-/** The CPU's side: its name and level, its board (with its own garbage meter) and its score. */
+/**
+ * The CPU's side: its name and level, its board (with its own garbage meter), its score and, when
+ * Surge is on, its own surge meter: the same gauge as the player's, down by the CPU's floor just
+ * right of its garbage meter, with its percentage (or seconds left) beside the score.
+ */
 @Composable
 internal fun VersusPanel(
     match: VersusMatch,
@@ -187,8 +191,11 @@ internal fun VersusPanel(
     frame
     val density = LocalDensity.current
     val cpu = match.cpu
-    val textPx = with(density) { (labelSp.value * 2.2f + valueSp.value * 2.4f).sp.toPx() }
-    val meterW = maxCell * 0.3f
+    val showSurge = cpu.surgeEnabled && cpu.state != GameState.OVER && match.result == null
+    val textPx = with(density) {
+        (labelSp.value * (if (showSurge) 3.4f else 2.2f) + valueSp.value * 2.4f).sp.toPx()
+    }
+    val meterW = maxCell * (if (showSurge) 0.3f + CPU_SURGE_COLUMN else 0.3f)
     val cell = minOf(
         maxCell,
         ((width * 0.9f) - meterW) / Game.WIDTH,
@@ -196,7 +203,9 @@ internal fun VersusPanel(
     ).coerceAtLeast(2f)
     val boardW = cell * Game.WIDTH
     val boardH = cell * Game.VISIBLE_HEIGHT
-    val panelW = boardW + cell * 0.3f
+    val surgeX = boardW + cell * 0.36f
+    val surgeW = cell * CPU_SURGE_WIDTH
+    val panelW = if (showSurge) surgeX + surgeW + cell * 0.06f else boardW + cell * 0.3f
     Column(
         Modifier
             .offset { IntOffset((left + (width - panelW) / 2f).roundToInt(), top.roundToInt()) }
@@ -226,6 +235,12 @@ internal fun VersusPanel(
             if (cpu.incomingGarbage > 0) {
                 drawGarbageMeter(cpu.incomingGarbage, boardW + cell * 0.06f, boardH, cell)
             }
+            if (showSurge) {
+                val h = cell * 7f
+                inset(surgeX, size.height - h, (size.width - surgeX - surgeW).coerceAtLeast(0f), 0f) {
+                    drawSurgeMeter(cpu, line = (surgeW / 26f).coerceIn(0.35f, 1f))
+                }
+            }
         }
         Spacer(Modifier.height(4.dp))
         Text("SCORE", color = Color.Gray, fontSize = labelSp, maxLines = 1)
@@ -235,8 +250,22 @@ internal fun VersusPanel(
         )
         Text("LINES", color = Color.Gray, fontSize = labelSp, maxLines = 1)
         Text(cpu.lines.toString(), color = Color.White, fontSize = valueSp, fontWeight = FontWeight.Bold, maxLines = 1)
+        if (showSurge) {
+            Row {
+                Text("SURGE ", color = Color.Gray, fontSize = labelSp, maxLines = 1)
+                Text(
+                    surgeLabel(cpu), color = surgeTint(cpu), fontSize = labelSp,
+                    fontWeight = FontWeight.Bold, maxLines = 1,
+                )
+            }
+        }
     }
 }
+
+/** Width of the CPU's surge gauge, in the CPU board's cells. */
+private const val CPU_SURGE_WIDTH = 0.55f
+/** Width the CPU's surge gauge adds beside its board, gaps included, in cells. */
+private const val CPU_SURGE_COLUMN = 0.06f + CPU_SURGE_WIDTH + 0.06f
 
 /** "3, 2, 1" over both boards before play starts. Touches wait until it ends. */
 @Composable
