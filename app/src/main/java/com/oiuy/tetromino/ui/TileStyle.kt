@@ -82,6 +82,12 @@ enum class TileStyle(val label: String) {
     PAPER("Paper cutout"),
     /** Holographic foil: a rainbow sheen that the pieces move through, and a sparkle. */
     HOLO("Holo foil"),
+    /** Jewel cuts: a gem with a different cut for each piece, on a dark setting. */
+    JEWEL("Jewel cuts"),
+    /** Jelly blobs: round, shiny jelly that joins up with neighbours of the same piece. */
+    JELLY("Jelly blobs"),
+    /** Lucky dice: each piece has its own number of pips. */
+    DICE("Lucky dice"),
     /** Today's flat look (the original style). */
     MODERN("Modern"),
     ;
@@ -140,9 +146,11 @@ private val LcdLight = Color(0xFF8FA35A)
 
 /**
  * Draw one block of [color] at [topLeft], [cell] pixels square, in [style]. [level] matters
- * only to styles whose palette changes with the level ([TileStyle.CONSOLE_89]).
+ * only to styles whose palette changes with the level ([TileStyle.CONSOLE_89]). [joins] says
+ * which sides touch a block of the same piece (see [Joins]), for the style whose blocks run
+ * together ([TileStyle.JELLY]).
  */
-fun DrawScope.drawTile(style: TileStyle, topLeft: Offset, cell: Float, color: Color, ghost: Boolean = false, level: Int = 1) {
+fun DrawScope.drawTile(style: TileStyle, topLeft: Offset, cell: Float, color: Color, ghost: Boolean = false, level: Int = 1, joins: Int = 0) {
     if (ghost) {
         drawGhost(style, topLeft, cell, color, level)
         return
@@ -352,6 +360,7 @@ fun DrawScope.drawTile(style: TileStyle, topLeft: Offset, cell: Float, color: Co
             drawRect(lerp(color, Color.Black, 0.45f).copy(alpha = a), Offset(x0, y0 + body - edge), Size(body, edge))
             drawRect(lerp(color, Color.Black, 0.35f).copy(alpha = a), Offset(x0 + body - edge, y0), Size(edge, body))
         }
+        TileStyle.JEWEL, TileStyle.JELLY, TileStyle.DICE -> drawPainted(style, topLeft, cell, color, joins)
         TileStyle.MODERN -> {
             drawRect(color, topLeft + inset, s)
             drawRect(Color.White.copy(alpha = 0.25f * a), topLeft + inset, Size(cell - 2f, cell * 0.18f))
@@ -602,6 +611,12 @@ private fun DrawScope.drawGhost(style: TileStyle, topLeft: Offset, cell: Float, 
             val w = (cell * 0.07f).coerceAtLeast(2f)
             drawRect(tone.copy(alpha = 0.25f * a), topLeft + Offset(1f, 1f), Size(cell - 2f, cell - 2f))
             drawRect(lerp(tone, Color.White, 0.2f).copy(alpha = 0.95f * a), topLeft + Offset(w / 2f + 1f, w / 2f + 1f), Size(cell - w - 2f, cell - w - 2f), style = Stroke(w))
+        }
+        TileStyle.JELLY, TileStyle.DICE -> { // round-cornered blocks cast a round-cornered shadow
+            val w = (cell * 0.06f).coerceAtLeast(2f)
+            val r = CornerRadius(cell * 0.26f)
+            drawRoundRect(lerp(color, Color.White, 0.2f).copy(alpha = 0.3f * a), topLeft + Offset(1f, 1f), Size(cell - 2f, cell - 2f), r)
+            drawRoundRect(lerp(color, Color.White, 0.3f).copy(alpha = 0.92f * a), topLeft + Offset(w / 2f + 1f, w / 2f + 1f), Size(cell - w - 2f, cell - w - 2f), r, style = Stroke(w))
         }
         else -> {
             val w = (cell * 0.06f).coerceAtLeast(2f)

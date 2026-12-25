@@ -33,7 +33,7 @@ class TileStyleTest {
         for (st in listOf(TileStyle.VOXEL, TileStyle.TOY_BRICK, TileStyle.CONSOLE_89, TileStyle.POCKET)) {
             assertTrue("$st", st in reachable)
         }
-        assertEquals(27, TileStyle.entries.size)
+        assertEquals(30, TileStyle.entries.size)
     }
 
     @Test fun labelsUseNoGameOrCompanyNames() {

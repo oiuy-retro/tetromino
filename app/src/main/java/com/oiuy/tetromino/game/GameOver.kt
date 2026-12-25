@@ -19,6 +19,9 @@ data class GameOverSection(
 ) {
     val merged: Boolean get() = mergedCount > 1
 
+    /** [cells] for quick look-ups, such as whether a neighbour is in the section too. */
+    val cellSet: Set<Cell> by lazy(LazyThreadSafetyMode.NONE) { cells.toHashSet() }
+
     /** Colour of [cell]: its own colour in a merged section, otherwise [type]. */
     fun typeAt(cell: Cell): PieceType = cellTypes[cell] ?: type
 

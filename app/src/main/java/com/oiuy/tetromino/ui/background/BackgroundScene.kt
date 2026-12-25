@@ -121,6 +121,12 @@ object BackgroundThemes {
         BackgroundTheme(listOf(ShapeKind.TRIANGLE, ShapeKind.STAR, ShapeKind.SQUARE), 30f, 200f, 0.45f),
         // Holo foil: sparkles, stars and diamonds in every colour.
         BackgroundTheme(listOf(ShapeKind.SPARKLE, ShapeKind.STAR, ShapeKind.DIAMOND), 0f, 360f, 0.55f),
+        // Jewel cuts: diamonds, hexagons and sparkles in deep violets and blues.
+        BackgroundTheme(listOf(ShapeKind.DIAMOND, ShapeKind.HEXAGON, ShapeKind.SPARKLE), 210f, 100f, 0.55f),
+        // Jelly blobs: round bubbles in bright greens and aquas.
+        BackgroundTheme(listOf(ShapeKind.CIRCLE), 90f, 110f, 0.6f),
+        // Lucky dice: squares and dots in reds and greens.
+        BackgroundTheme(listOf(ShapeKind.SQUARE, ShapeKind.CIRCLE), 350f, 150f, 0.5f),
         // Modern: a mix of everything.
         BackgroundTheme(ShapeKind.entries.toList(), 0f, 360f, 0.35f),
     )
