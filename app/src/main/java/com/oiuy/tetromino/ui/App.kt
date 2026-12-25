@@ -23,6 +23,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.oiuy.tetromino.Settings
+import com.oiuy.tetromino.crash.CrashReporter
 import com.oiuy.tetromino.sound.GameSounds
 import com.oiuy.tetromino.sound.Soundscape
 
@@ -35,6 +36,10 @@ fun TetrominoApp(settings: Settings) {
     MaterialTheme(colorScheme = darkColorScheme(), typography = appTypography()) {
         var screen by remember { mutableStateOf(Screen.START) }
         val sounds = rememberGameSounds(settings)
+        LaunchedEffect(screen) {
+            CrashReporter.screen = "${screen.name.lowercase().replace('_', ' ')} screen"
+            CrashReporter.remember(CrashReporter.screen)
+        }
         Box(Modifier.fillMaxSize().background(Bg).safeDrawingPadding()) {
             when (screen) {
                 Screen.START -> StartScreen(
@@ -180,6 +185,7 @@ private enum class OptionsSection(val title: String) {
     ASSISTS("Assists"),
     LOOK("Look"),
     SOUND("Sound"),
+    CRASHES("Crash reports"),
 }
 
 @Composable
@@ -204,6 +210,7 @@ private fun OptionsScreen(settings: Settings, sounds: GameSounds, onBack: () -> 
                 }
                 OptionsSection.LOOK -> TileStylePicker(settings)
                 OptionsSection.SOUND -> SoundOptions(settings, sounds)
+                OptionsSection.CRASHES -> CrashReportList()
             }
             Spacer(Modifier.height(32.dp))
             Button(onClick = { section = null }) { Text("Back") }
@@ -235,6 +242,7 @@ private fun summary(section: OptionsSection, settings: Settings): String = when 
     ).joinToString("  •  ")
     OptionsSection.LOOK -> "Blocks: ${settings.fixedTileStyle?.label ?: "shuffle each game"}"
     OptionsSection.SOUND -> settings.soundscape.label
+    OptionsSection.CRASHES -> crashSummary()
 }
 
 @Composable
