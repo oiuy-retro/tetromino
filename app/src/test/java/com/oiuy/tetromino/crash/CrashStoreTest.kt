@@ -115,6 +115,8 @@ class CrashStoreTest {
         PastExits.collect(context, store, "v")
         assertEquals(listOf("Stopped responding", "Crashed in system code", "Crashed"), store.list().map { it.kind })
         assertEquals("Marathon, level 2", store.list()[0].playing)
+        assertEquals("Stopped responding", store.list()[0].error)
+        assertTrue("Android's note: from Android" in store.list()[0].text())
         PastExits.collect(context, store, "v")
         assertEquals("looked at once", 3, store.list().size)
     }
