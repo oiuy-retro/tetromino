@@ -1,6 +1,7 @@
 package com.oiuy.tetromino.ai
 
 import com.oiuy.tetromino.game.ActivePiece
+import com.oiuy.tetromino.game.Attack
 import com.oiuy.tetromino.game.Game
 import com.oiuy.tetromino.game.GameState
 import com.oiuy.tetromino.game.PieceType
@@ -29,18 +30,35 @@ class AiBrain(
      * high, without clearing lines (see [messValue]). 0 plays properly.
      */
     private val messGoal: Int = 0,
+    /**
+     * What it pays attention to. A power-up system adds its own [Consideration] to
+     * [Tactician.DEFAULTS].
+     */
+    considerations: List<Consideration> = Tactician.DEFAULTS,
 ) {
     constructor(level: AiLevel, scoreAttack: Boolean, random: Random = Random.Default) :
         this(level.profile, scoreAttack, random)
 
     private val eval = AiEvaluator(level.ambition, scoreAttack, style)
 
-    /** Choose the plan for [game]'s current piece, or null if there is no piece. */
-    fun plan(game: Game): AiPlan? {
+    /** Turns what the CPU sees around it into how it plays (see [AiProfile.awareness]). */
+    val tactician = Tactician(if (messGoal > 0) 0.0 else level.awareness, considerations)
+
+    /** The tactics the last [plan] played by. */
+    var tactics: Tactics = Tactics.NEUTRAL
+        private set
+
+    /**
+     * Choose the plan for [game]'s current piece, or null if there is no piece. [situation] is
+     * the match around it (the other board, the clock); without one the CPU plays as if alone.
+     */
+    fun plan(game: Game, situation: Situation? = null): AiPlan? {
         val cur = game.current ?: return null
         // A panic surge lasts until its pile clears; while it runs, lines come before anything.
         if (!game.surgeActive) panicSurge = false
         eval.linesFirst = panicSurge && game.isSurging
+        tactics = if (tactician.awareness > 0.0) tactician.tactics(situation ?: Situation.solo(game)) else Tactics.NEUTRAL
+        eval.tactics = tactics
         val board = AiBoard.of(game)
         val queue = game.nextQueue(2)
         val chain = ChainState(game.backToBack, game.combo)
@@ -83,14 +101,45 @@ class AiBrain(
                 out += AiPlan(hold, p, messValue(out1))
                 continue
             }
-            val (r1, chain1) = eval.clear(out1, chain, height, incoming)
-            // Waiting garbage is counted as extra stack height, cleared or not.
-            val value = if (next != null && !out1.lockOut) {
-                r1 + bestFollowUp(out1.board, next, chain1, incoming)
-            } else {
-                r1 + eval.board(out1.board, incoming)
+            out += AiPlan(hold, p, lockValue(out1, board.surging, chain, height, incoming, next))
+        }
+    }
+
+    /**
+     * Worth of the lock [out]: its clear, then the board it leaves (or the best follow-up with
+     * [next] on that board). Waiting garbage ([waiting] rows) is counted as extra stack height.
+     * With [Tactics.watchGarbage] the CPU also follows what the game will do with it: a lock
+     * that clears nothing lets up to [Attack.MAX_RISE_PER_LOCK] rows rise at once (fatal if that
+     * leaves no room for the next piece), while a clear holds them down and its garbage cancels
+     * them.
+     */
+    private fun lockValue(
+        out: LockOutcome,
+        surging: Boolean,
+        chain: ChainState,
+        height: Int,
+        waiting: Int,
+        next: PieceType?,
+    ): Double {
+        val (r, chain1) = eval.clear(out, chain, height, waiting)
+        if (out.lockOut) return r + eval.board(out.board, waiting)
+        var left = waiting
+        if (tactics.watchGarbage && waiting > 0) {
+            if (out.lines == 0 && !surging && !out.release) {
+                // Nothing cleared, so the waiting garbage rises now. If that leaves no room for
+                // the next piece to appear, this lock loses the game.
+                if (riseBlocksSpawn(out.board, minOf(waiting, Attack.MAX_RISE_PER_LOCK))) {
+                    return r - TOPPED_OUT
+                }
+            } else if (!out.packed) {
+                // The clear's garbage cancels what is waiting first.
+                left = (waiting - eval.lastAttack).coerceAtLeast(0)
             }
-            out += AiPlan(hold, p, value)
+        }
+        return r + if (next != null) {
+            bestFollowUp(out.board, next, chain1, left)
+        } else {
+            eval.board(out.board, left)
         }
     }
 
@@ -127,8 +176,7 @@ class AiBrain(
                 if (!board.fits(type, rot, x, y)) continue
                 while (board.fits(type, rot, x, y - 1)) y--
                 val out = AiSim.lock(board, Placement(type, rot, x, y, false, com.oiuy.tetromino.game.TSpin.NONE))
-                val (r, _) = eval.clear(out, chain, height, incoming)
-                val v = r + eval.board(out.board, incoming)
+                val v = lockValue(out, board.surging, chain, height, incoming, null)
                 if (v > best) best = v
             }
         }
@@ -141,15 +189,30 @@ class AiBrain(
      * losing; or early when garbage is piling up (a surge holds it off and its big clear cancels
      * it). Never with less than the game's minimum charge.
      */
-    fun wantsSurge(game: Game): Boolean {
-        if (!game.canSurge) return false
-        if (inDanger(game)) {
+    fun wantsSurge(game: Game, situation: Situation? = null): Boolean =
+        chooseAction(game, situation) === SurgeAction
+
+    /**
+     * Anything besides placing the piece to do as a new piece appears: a surge (see
+     * [wantsSurge]) and, once they exist, power-ups offered by a [Consideration]. A panic surge
+     * comes first at every level. Below [SURGE_AWARENESS] the CPU surges on a full meter, or
+     * early with plenty of garbage waiting; above it the [Tactician] judges the moment (see
+     * [SurgeAction]).
+     */
+    fun chooseAction(game: Game, situation: Situation? = null): SpecialAction? {
+        if (game.canSurge && inDanger(game)) {
             panicSurge = true
-            return true
+            return SurgeAction
         }
-        panicSurge = false
-        if (game.surgeCharge >= 1.0 - 1e-9) return true
-        return game.garbageEnabled && game.incomingGarbage >= 6 && game.surgeCharge >= 0.5
+        if (game.canSurge) panicSurge = false
+        if (tactician.awareness >= SURGE_AWARENESS) {
+            val s = situation ?: Situation.solo(game)
+            return tactician.bestAction(s, game, tactician.tactics(s))
+        }
+        if (!game.canSurge) return null
+        if (game.surgeCharge >= 1.0 - 1e-9) return SurgeAction
+        val early = game.garbageEnabled && game.incomingGarbage >= 6 && game.surgeCharge >= 0.5
+        return if (early) SurgeAction else null
     }
 
     /**
@@ -166,6 +229,27 @@ class AiBrain(
     companion object {
         /** Stack height (rows) at which the CPU starts a surge in a panic, if it can. */
         const val PANIC_HEIGHT = 14
+
+        /** Awareness from which the CPU picks its moment to surge (see [SurgeAction]). */
+        const val SURGE_AWARENESS = 0.3
+
+        /** Worth of being pushed out of the top: as bad as it gets, short of locking out. */
+        const val TOPPED_OUT = 5_000.0
+
+        /** Columns new pieces appear in (all of them span 3 to 6 at most). */
+        private const val SPAWN_COLUMNS = 0b0001111000
+
+        /**
+         * Whether [rows] rows of garbage rising under [board] would leave new pieces no room to
+         * appear. Rising pushes every row up by [rows], so the rows that end up where pieces
+         * appear are the ones that many rows lower today.
+         */
+        fun riseBlocksSpawn(board: AiBoard, rows: Int): Boolean {
+            val top = Game.SPAWN_TOP
+            val a = if (top - 1 - rows >= 0) board.rows[top - 1 - rows] else 0
+            val b = if (top - rows >= 0) board.rows[top - rows] else 0
+            return (a or b) and SPAWN_COLUMNS != 0
+        }
 
         /** Where [type] would appear after a hold, as the game places a fresh piece. */
         fun spawnOf(type: PieceType): ActivePiece {
@@ -197,8 +281,11 @@ class AiPlayer(
     /** Inputs used on the current piece, so a stuck plan is dropped rather than repeated forever. */
     private var inputs = 0
 
-    /** Advance by [seconds] of play time and press whatever is due. */
-    fun update(game: Game, seconds: Double) {
+    /**
+     * Advance by [seconds] of play time and press whatever is due. [context] is the match being
+     * played (the other board, the clock), or null when playing alone.
+     */
+    fun update(game: Game, seconds: Double, context: MatchContext? = null) {
         if (game.state != GameState.PLAYING) return
         val cur = game.current ?: return
         val key = keyOf(game, cur)
@@ -208,14 +295,14 @@ class AiPlayer(
             inputs = 0
             timer = if (holdJustUsed) level.actionSeconds else level.thinkSeconds * jitter()
             holdJustUsed = false
-            if (brain.wantsSurge(game)) game.activateSurge()
+            brain.chooseAction(game, context?.situationFor(game))?.perform(game)
         }
         timer -= seconds
         var guard = 8
         while (timer <= 0.0 && guard-- > 0) {
             val piece = game.current ?: return
             if (keyOf(game, piece) != pieceKey) return
-            val p = plan ?: brain.plan(game)?.also { plan = it } ?: return
+            val p = plan ?: brain.plan(game, context?.situationFor(game))?.also { plan = it } ?: return
             if (p.hold) {
                 plan = null
                 holdJustUsed = true
